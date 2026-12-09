@@ -926,6 +926,14 @@ class SharedAddressTests(unittest.TestCase):
         self.assertNotIn('BindToDevice', text)
         self.assertEqual(re.findall(r'(?m)^ListenStream=(.*)$', text), ['10.250.250.1:60000'])
 
+    def test_both_sockets_declare_reuseport_or_linux_refuses_the_second_one(self):
+        # Errore visto sulla scheda vera: "Failed to create listening socket (10.250.250.1:60000)".
+        self.assertIn('ReusePort=true', self.socket_unit(60000).splitlines())
+        installer = (DIR / 'install_tailscale_panel.sh').read_text()
+        main = re.search(r"cat > /etc/systemd/system/tailscale-panel.socket <<EOF\n(.*?)\nEOF\n", installer, re.S).group(1)
+        self.assertIn('ReusePort=true', main.splitlines())
+        self.assertIn('BindToDevice=$LAN_DEV', main.splitlines())
+
     def test_the_service_takes_both_sockets(self):
         match = re.search(r"write_if_changed \"\$WIFI_DROPIN\" <<'EOF'\n(.*?)\nEOF\n", self.SCRIPT, re.S)
         self.assertTrue(match)
@@ -1100,6 +1108,131 @@ class RealPacketTests(unittest.TestCase):
         self.assertIn('AP-PACKETS-OK', done.stdout)
 
 
+SOCKETS_SCRIPT = r'''import errno, fcntl, json, os, select, socket, struct, sys
+
+wanted = json.loads(sys.argv[1])
+TUNSETIFF, IFF_TUN, IFF_NO_PI = 0x400454ca, 0x0001, 0x1000
+SIOCSIFADDR, SIOCSIFNETMASK, SIOCSIFFLAGS, SIOCGIFFLAGS = 0x8916, 0x891c, 0x8914, 0x8913
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+def sockaddr(ip): return struct.pack('HH4s8x', socket.AF_INET, 0, socket.inet_aton(ip))
+def tun(name, ip, mask):
+    fd = os.open('/dev/net/tun', os.O_RDWR)
+    fcntl.ioctl(fd, TUNSETIFF, struct.pack('16sH', name.encode(), IFF_TUN | IFF_NO_PI))
+    fcntl.ioctl(s, SIOCSIFADDR, struct.pack('16s', name.encode()) + sockaddr(ip))
+    fcntl.ioctl(s, SIOCSIFNETMASK, struct.pack('16s', name.encode()) + sockaddr(mask))
+    flags = struct.unpack('16sH', fcntl.ioctl(s, SIOCGIFFLAGS, struct.pack('16sH', name.encode(), 0)))[1]
+    fcntl.ioctl(s, SIOCSIFFLAGS, struct.pack('16sH', name.encode(), flags | 1))
+    os.set_blocking(fd, False)
+    return fd
+def checksum(d):
+    if len(d) % 2: d += b'\0'
+    t = sum(struct.unpack('!%dH' % (len(d) // 2), d))
+    while t >> 16: t = (t & 0xffff) + (t >> 16)
+    return ~t & 0xffff
+def tcp(src, dst, sport, dport, seq, ack, flags):
+    t = struct.pack('!HHIIBBHHH', sport, dport, seq, ack, 5 << 4, flags, 8192, 0, 0)
+    t = t[:16] + struct.pack('!H', checksum(socket.inet_aton(src) + socket.inet_aton(dst) + struct.pack('!BBH', 0, 6, len(t)) + t)) + t[18:]
+    ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(t), 1, 0, 64, 6, 0, socket.inet_aton(src), socket.inet_aton(dst))
+    return ip[:10] + struct.pack('!H', checksum(ip)) + ip[12:] + t
+def read(fd):
+    out = []
+    while select.select([fd], [], [], 0.3)[0]:
+        try: p = os.read(fd, 2048)
+        except BlockingIOError: break
+        if p[0] >> 4 == 4 and p[9] == 6: out.append(p)
+    return out
+def connect(fd, src, dst, port, sport):
+    os.write(fd, tcp(src, dst, sport, port, 1000, 0, 0x02))
+    for p in read(fd):
+        if p[33] == 0x12:
+            os.write(fd, tcp(src, dst, sport, port, 1001, struct.unpack('!I', p[24:28])[0] + 1, 0x10))
+            return True
+    return False
+
+wlan = tun('wlan0', '10.250.250.1', '255.255.255.0')
+lan = tun('end0', '192.168.1.200', '255.255.255.0')
+
+def listener(opts):
+    k = socket.socket()
+    k.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)        # systemd lo imposta sempre sui socket in ascolto
+    if opts['reuseport']: k.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    if opts['freebind']: k.setsockopt(socket.SOL_IP, 15, 1)         # IP_FREEBIND
+    if opts['bind_device']: k.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, opts['bind_device'].encode())
+    k.bind((opts['address'], opts['port']))
+    k.listen(5)
+    return k
+
+# control: WITHOUT ReusePort the second socket must be refused, otherwise this bench measures nothing
+for case in ('main', 'wifi'):
+    first = listener(dict(wanted['main'], reuseport=case != 'main'))
+    try:
+        listener(dict(wanted['wifi'], reuseport=case != 'wifi'))
+        raise SystemExit('control failed: no clash when %s lacks ReusePort' % case)
+    except OSError as e:
+        assert e.errno == errno.EADDRINUSE, e
+    first.close()
+
+main = listener(wanted['main'])
+wifi = listener(wanted['wifi'])                                      # <- il punto: con i file veri deve riuscire
+assert connect(wlan, '10.250.250.20', '10.250.250.1', wanted['wifi']['port'], 40001), 'no answer from the Wi-Fi'
+ready = select.select([main, wifi], [], [], 1)[0]
+assert ready == [wifi], 'the Wi-Fi connection must reach the Wi-Fi socket'
+wifi.accept()
+assert connect(lan, '192.168.1.64', '192.168.1.200', wanted['main']['port'], 40002), 'no answer from the cable'
+ready = select.select([main, wifi], [], [], 1)[0]
+assert ready == [main], 'the cable connection must reach the cable socket'
+print('SOCKETS-OK')
+'''
+
+
+class RealSocketTests(unittest.TestCase):
+    """I due socket, scritti dagli installer, devono poter stare insieme sulla stessa porta: socket veri in uno spazio di rete isolato."""
+
+    @staticmethod
+    def options(text, address=None):
+        lines = text.splitlines()
+        listen = re.search(r'(?m)^ListenStream=(.*):(\d+)$', text)
+        device = re.search(r'(?m)^BindToDevice=(.*)$', text)
+        return {'address': listen.group(1), 'port': int(listen.group(2)), 'reuseport': 'ReusePort=true' in lines,
+                'freebind': 'FreeBind=true' in lines, 'bind_device': device.group(1) if device else None}
+
+    def units(self):
+        installer = (DIR / 'install_tailscale_panel.sh').read_text()
+        main = re.search(r"cat > /etc/systemd/system/tailscale-panel.socket <<EOF\n(.*?)\nEOF\n", installer, re.S).group(1)
+        main = main.replace('$LAN_DEV', 'end0').replace('$PORT', '60000')
+        wifi = SharedAddressTests().socket_unit(60000)
+        return main, wifi
+
+    def run_script(self, main, wifi):
+        wanted = json.dumps({'main': self.options(main), 'wifi': self.options(wifi)})
+        return subprocess.run(['unshare', '-Urn', 'python3', '-c', SOCKETS_SCRIPT, wanted], capture_output=True, text=True, timeout=120)
+
+    def setUp(self):
+        if not (shutil.which('unshare') and os.path.exists('/dev/net/tun')):
+            self.skipTest('servono unshare e /dev/net/tun')
+        if subprocess.run(['unshare', '-Urn', 'true'], capture_output=True).returncode:
+            self.skipTest('uno spazio di rete isolato non e\' disponibile qui')
+
+    def test_the_units_the_installers_write_can_listen_on_the_same_port(self):
+        main, wifi = self.units()
+        done = self.run_script(main, wifi)
+        self.assertEqual(done.returncode, 0, done.stdout[-800:] + done.stderr[-1500:])
+        self.assertIn('SOCKETS-OK', done.stdout)
+
+    def test_without_reuseport_on_the_cable_socket_it_would_fail_as_on_the_real_board(self):
+        main, wifi = self.units()
+        broken = main.replace('ReusePort=true\n', '')
+        done = self.run_script(broken, wifi)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('Address already in use', done.stderr)
+
+    def test_without_reuseport_on_the_wifi_socket_it_would_fail_too(self):
+        main, wifi = self.units()
+        done = self.run_script(main, wifi.replace('ReusePort=true\n', ''))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('Address already in use', done.stderr)
+
+
 @unittest.skipUnless(os.geteuid() == 0, 'l\'installer richiede root')
 class InstallerRunTests(unittest.TestCase):
     """install_access.sh lanciato davvero: percorsi di sistema spostati, systemctl e apt-get finti."""
@@ -1112,8 +1245,12 @@ class InstallerRunTests(unittest.TestCase):
         self.log = self.root / 'calls.log'
         self.log.write_text('')
         self.active = self.root / 'socket-active'            # se esiste, il socket Wi-Fi risulta attivo
+        self.fail_flag = self.root / 'fail-wifi-restart'     # se esiste, il riavvio dei due socket fallisce (come sulla scheda vera)
         self.stub('systemctl', 'echo "systemctl $*" >> %s\n'
-                               'case "$1" in is-enabled) echo enabled;; is-active) [ -e %s ] || exit 3;; esac\nexit 0\n' % (self.log, self.active))
+                               'case "$1" in is-enabled) echo enabled;; is-active) [ -e %s ] || exit 3;; esac\n'
+                               'if [ -e %s ] && [ "$*" = "restart tailscale-panel.socket tailscale-panel-wifi.socket" ]; then exit 1; fi\n'
+                               'exit 0\n' % (self.log, self.active, self.fail_flag))
+        self.stub('journalctl', 'echo "journalctl: Failed to create listening socket" \nexit 0\n')
         self.stub('apt-get', 'echo "apt-get $*" >> %s\nexit 0\n' % self.log)
         for tool in ('hostapd', 'dnsmasq', 'iw', 'rfkill', 'iptables'):
             self.stub(tool, 'exit 0\n')
@@ -1165,6 +1302,29 @@ class InstallerRunTests(unittest.TestCase):
             self.assertIn(needed, calls)
         self.assertFalse([c for c in calls if c.startswith('apt-get install')])            # tutto gia' presente
         self.assertTrue(os.access(self.path('libexec', 'raptor-ap'), os.X_OK))
+
+    def test_the_cable_socket_gets_reuseport_when_an_older_install_lacks_it(self):
+        unit = self.path('system', 'tailscale-panel.socket')
+        self.assertNotIn('ReusePort', unit.read_text())
+        self.assertEqual(self.install('--ap', 'on').returncode, 0)
+        self.assertEqual(unit.read_text().splitlines().count('ReusePort=true'), 1)
+        self.assertIn('ListenStream=0.0.0.0:60000', unit.read_text())                 # il resto del file non cambia
+        self.assertIn('BindToDevice=end0', unit.read_text())
+        self.assertIn('ReusePort=true', self.path('system', 'tailscale-panel-wifi.socket').read_text().splitlines())
+        self.assertEqual(self.install('--ap', 'on').returncode, 0)                    # rilanciato: non si accumula
+        self.assertEqual(unit.read_text().splitlines().count('ReusePort=true'), 1)
+
+    def test_if_the_wifi_socket_cannot_start_the_panel_goes_back_to_the_cable_only(self):
+        self.fail_flag.write_text('')
+        done = self.install('--ap', 'on')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('pannello rimesso solo sul cavo', done.stderr)
+        self.assertIn('Failed to create listening socket', done.stderr)                # il motivo e' mostrato
+        self.assertFalse(self.path('system', 'tailscale-panel-wifi.socket').exists())
+        self.assertFalse(self.path('system', 'tailscale-panel.service.d').exists())
+        calls = self.calls()
+        self.assertEqual(calls[-1], 'systemctl restart tailscale-panel.socket')        # l'ultima cosa: il pannello sul cavo riparte
+        self.assertFalse(self.path('system', 'raptor-ap.service').exists())           # e il Wi-Fi non e' stato abilitato a meta'
 
     def test_the_wifi_follows_the_panel_port(self):
         self.path('system', 'tailscale-panel.socket').write_text('[Socket]\nListenStream=0.0.0.0:61234\n')

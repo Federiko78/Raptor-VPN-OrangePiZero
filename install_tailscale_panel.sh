@@ -262,6 +262,9 @@ ListenStream=0.0.0.0:$PORT
 BindToDevice=$LAN_DEV
 Service=tailscale-panel.service
 NoDelay=true
+# The service Wi-Fi socket (install_access.sh) listens on the same port at 10.250.250.1. Linux treats
+# "0.0.0.0:PORT" and "10.250.250.1:PORT" as a clash even with different devices unless BOTH say ReusePort.
+ReusePort=true
 
 [Install]
 WantedBy=sockets.target

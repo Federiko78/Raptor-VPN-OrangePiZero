@@ -71,7 +71,18 @@ restart_panel() {
   systemctl daemon-reload
   systemctl stop tailscale-panel.service >/dev/null 2>&1 || true
   if [ -e "$WIFI_SOCKET" ]; then
-    systemctl restart tailscale-panel.socket tailscale-panel-wifi.socket || die 'Impossibile riavviare i socket del pannello'
+    if ! systemctl restart tailscale-panel.socket tailscale-panel-wifi.socket; then
+      # Mai lasciare il pannello sul cavo in uno stato dubbio: si toglie il socket del Wi-Fi e si riparte con uno solo.
+      echo 'ERRORE: il socket del Wi-Fi non parte. Rimetto il pannello come prima (solo cavo).' >&2
+      journalctl -u tailscale-panel-wifi.socket -n 8 --no-pager >&2 2>/dev/null || true
+      systemctl disable tailscale-panel-wifi.socket >/dev/null 2>&1 || true
+      rm -f "$WIFI_SOCKET" "$WIFI_DROPIN"
+      rmdir "$WIFI_DROPIN_DIR" 2>/dev/null || true
+      systemctl daemon-reload
+      systemctl reset-failed tailscale-panel-wifi.socket >/dev/null 2>&1 || true
+      systemctl restart tailscale-panel.socket >/dev/null 2>&1 || true
+      die 'Impossibile avviare il socket del Wi-Fi: pannello rimesso solo sul cavo. Mandami le righe qui sopra.'
+    fi
   else
     systemctl restart tailscale-panel.socket || die 'Impossibile riavviare il socket del pannello'
   fi
@@ -160,9 +171,18 @@ EOF
     fi
   fi
 
+  # Il socket sul cavo (0.0.0.0:PORTA) e quello del Wi-Fi (10.250.250.1:PORTA) hanno la stessa porta: per Linux si
+  # scontrano ("Address already in use") se NON dichiarano entrambi ReusePort. Il pannello installato da una versione
+  # precedente non ce l'ha: lo aggiungo qui.
+  FILE_CHANGED=0
+  if ! grep -q '^ReusePort=true$' "$PANEL_SOCKET"; then
+    sed -i '/^\[Socket\]$/a ReusePort=true' "$PANEL_SOCKET"
+    grep -q '^ReusePort=true$' "$PANEL_SOCKET" || die "Impossibile aggiungere ReusePort a $PANEL_SOCKET"
+    FILE_CHANGED=1
+  fi
+
   # Secondo socket del pannello, sull'indirizzo privato del Wi-Fi. FreeBind: esiste anche quando
   # wlan0 non c'e' ancora, quindi non puo' far fallire l'avvio.
-  FILE_CHANGED=0
   write_if_changed "$WIFI_SOCKET" <<EOF
 [Unit]
 Description=Raptor VPN - pannello sul Wi-Fi di servizio ($AP_ADDRESS)
@@ -170,6 +190,7 @@ Description=Raptor VPN - pannello sul Wi-Fi di servizio ($AP_ADDRESS)
 [Socket]
 ListenStream=$AP_ADDRESS:$PORT
 FreeBind=true
+ReusePort=true
 Service=tailscale-panel.service
 NoDelay=true
 
