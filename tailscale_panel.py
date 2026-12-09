@@ -1549,28 +1549,40 @@ def main():
         return
     if len(sys.argv) != 1:
         sys.exit('Invalid argument')
-    # Service must be launched by a systemd socket bound to the Ethernet device.
+    # Service must be launched by systemd sockets: one bound to the Ethernet device and, when the
+    # service Wi-Fi is installed, one on its private address (tailscale-panel-wifi.socket).
     # Never bind a stand-alone 0.0.0.0 socket which would expose the admin UI
     # through tailscale0, Wi-Fi, or other interfaces.
-    if os.environ.get('LISTEN_FDS') != '1' or os.environ.get('LISTEN_PID') != str(os.getpid()):
+    count = os.environ.get('LISTEN_FDS')
+    if count not in ('1', '2') or os.environ.get('LISTEN_PID') != str(os.getpid()):
         sys.exit('Il pannello deve essere avviato dal socket systemd tailscale-panel.socket')
-    inherited = socket.socket(fileno=3)
-    if inherited.family != socket.AF_INET or inherited.type & socket.SOCK_STREAM != socket.SOCK_STREAM:
-        sys.exit('Incompatible systemd socket')
-    httpd = Server(('0.0.0.0', PORT), Handler, bind_and_activate=False)
-    httpd.socket.close()
-    httpd.socket = inherited
-    httpd.server_address = inherited.getsockname()
-    httpd.server_name = socket.getfqdn(httpd.server_address[0])
-    httpd.server_port = httpd.server_address[1]
+    inherited = [socket.socket(fileno=3 + n) for n in range(int(count))]
+    for item in inherited:
+        if item.family != socket.AF_INET or item.type & socket.SOCK_STREAM != socket.SOCK_STREAM:
+            sys.exit('Incompatible systemd socket')
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     if hasattr(ssl, 'TLSVersion'):
         context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certfile=CERT_PATH, keyfile=KEY_PATH)
+    servers = [make_server(item, context) for item in inherited]
+    # Same process, same login, same limits (the connection slots are shared): extra sockets get a thread.
+    for extra in servers[1:]:
+        threading.Thread(target=extra.serve_forever, daemon=True).start()
+    for httpd in servers:
+        print('Tailscale Panel HTTPS socket %s:%s pronto' % (httpd.server_address[0], httpd.server_address[1]), flush=True)
+    servers[0].serve_forever()
+
+
+def make_server(inherited, context):
+    httpd = Server(('0.0.0.0', PORT), Handler, bind_and_activate=False)
+    httpd.socket.close()
+    httpd.socket = inherited
+    httpd.server_address = inherited.getsockname()
+    httpd.server_name = httpd.server_address[0]
+    httpd.server_port = httpd.server_address[1]
     # L'handshake NON si fa in accept(): lo esegue Server.finish_request con un timeout.
     httpd.socket = context.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)
-    print('Tailscale Panel HTTPS socket Ethernet %s:%s pronto' % (LAN_DEV, PORT), flush=True)
-    httpd.serve_forever()
+    return httpd
 
 
 if __name__ == '__main__':

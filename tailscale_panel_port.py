@@ -11,9 +11,11 @@ does not let the new port through, nobody can confirm and the previous port come
 
 What is rewritten (exact lines only, nothing else in those files is touched):
   tailscale-panel.socket          ListenStream=0.0.0.0:PORT
+  tailscale-panel-wifi.socket     ListenStream=10.250.250.1:PORT          (if the service Wi-Fi is installed)
   tailscale-panel.service         Environment=PANEL_PORT=PORT
   avahi service file              <port>PORT</port>                       (if present)
   /etc/raptor-input-guard.conf    PANEL_PORT=PORT, then the rules are reapplied (if the guard is active)
+  Wi-Fi firewall                  raptor-ap --refresh-firewall (only does something while the Wi-Fi is on)
 """
 import base64
 import fcntl
@@ -38,6 +40,9 @@ LISTEN_WAIT = 10         # seconds to wait for the new port to be listening
 
 SOCKET_UNIT = pathlib.Path('/etc/systemd/system/tailscale-panel.socket')
 SERVICE_UNIT = pathlib.Path('/etc/systemd/system/tailscale-panel.service')
+# Second socket of the same service, on the private address of the service Wi-Fi (see raptor_ap.py).
+WIFI_SOCKET_UNIT = pathlib.Path('/etc/systemd/system/tailscale-panel-wifi.socket')
+AP_BIN = pathlib.Path('/usr/local/libexec/raptor-ap')
 AVAHI = pathlib.Path('/etc/avahi/services/tailscale-panel.service')
 GUARD_CONF = pathlib.Path('/etc/raptor-input-guard.conf')
 GUARD_BIN = pathlib.Path('/usr/local/libexec/raptor-input-guard')
@@ -48,6 +53,7 @@ LOCK = pathlib.Path('/run/lock/tailscale-panel-port.lock')
 SELF = pathlib.Path('/usr/local/libexec/tailscale-panel-port-helper')
 
 SOCKET_RE = re.compile(r'(?m)^ListenStream=0\.0\.0\.0:(\d{1,5})$')
+WIFI_SOCKET_RE = re.compile(r'(?m)^ListenStream=10\.250\.250\.1:(\d{1,5})$')
 SERVICE_RE = re.compile(r'(?m)^Environment=PANEL_PORT=\d{1,5}$')
 AVAHI_RE = re.compile(r'<port>\d{1,5}</port>')
 GUARD_RE = re.compile(r'(?m)^PANEL_PORT=\d{1,5}$')
@@ -126,6 +132,7 @@ def rewrite(kind, text, port):
     """Replace the single port line of a known file. Anything unexpected stops the change."""
     pattern, new = {
         'socket': (SOCKET_RE, 'ListenStream=0.0.0.0:%d' % port),
+        'wifi': (WIFI_SOCKET_RE, 'ListenStream=10.250.250.1:%d' % port),
         'service': (SERVICE_RE, 'Environment=PANEL_PORT=%d' % port),
         'avahi': (AVAHI_RE, '<port>%d</port>' % port),
         'guard': (GUARD_RE, 'PANEL_PORT=%d' % port),
@@ -137,7 +144,7 @@ def rewrite(kind, text, port):
 
 
 # kind -> (path, must exist). Optional files are changed only when they are there.
-MANAGED = (('socket', SOCKET_UNIT, True), ('service', SERVICE_UNIT, True),
+MANAGED = (('socket', SOCKET_UNIT, True), ('wifi', WIFI_SOCKET_UNIT, False), ('service', SERVICE_UNIT, True),
            ('avahi', AVAHI, False), ('guard', GUARD_CONF, False))
 
 
@@ -194,10 +201,17 @@ def activate(port):
         applied = shell([str(GUARD_BIN), 'apply'], 30)
         if applied.returncode:
             raise RuntimeError('Unable to update the incoming firewall: ' + applied.stderr[-200:])
+    if AP_BIN.exists():
+        # The Wi-Fi firewall names the panel port: it moves with it (no-op when the Wi-Fi is off).
+        refreshed = shell([str(AP_BIN), '--refresh-firewall'], 30)
+        if refreshed.returncode:
+            raise RuntimeError('Unable to update the Wi-Fi firewall: ' + (refreshed.stderr or refreshed.stdout)[-200:])
     reloaded = shell(['systemctl', 'daemon-reload'], 30)
     if reloaded.returncode:
         raise RuntimeError('systemd reload failed: ' + reloaded.stderr[-200:])
-    restarted = shell(['systemctl', 'restart', 'tailscale-panel.socket'], 30)
+    # One command for both sockets: the panel is one service and it takes the sockets together.
+    sockets = ['tailscale-panel.socket'] + (['tailscale-panel-wifi.socket'] if WIFI_SOCKET_UNIT.exists() else [])
+    restarted = shell(['systemctl', 'restart'] + sockets, 30)
     if restarted.returncode:
         raise RuntimeError('Unable to restart the panel socket: ' + restarted.stderr[-200:])
     if not wait_listening(port):

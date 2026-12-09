@@ -43,9 +43,15 @@ applica la modifica:
 | File | Riga |
 |---|---|
 | `/etc/systemd/system/tailscale-panel.socket` | `ListenStream=0.0.0.0:PORTA` |
+| `/etc/systemd/system/tailscale-panel-wifi.socket` | `ListenStream=10.250.250.1:PORTA` (se il Wi-Fi di servizio è installato) |
 | `/etc/systemd/system/tailscale-panel.service` | `Environment=PANEL_PORT=PORTA` |
 | `/etc/avahi/services/tailscale-panel.service` | `<port>PORTA</port>` (se presente) |
 | `/etc/raptor-input-guard.conf` | `PANEL_PORT=PORTA` (se il firewall in ingresso è installato; le regole vengono riapplicate) |
+
+Con il **Wi-Fi di servizio** installato la porta del pannello sul Wi-Fi è sempre la stessa del cavo: i due socket si
+riavviano insieme e, se il Wi-Fi è acceso in quel momento, il suo firewall viene riallineato alla nuova porta prima
+che il socket si sposti (`raptor-ap --refresh-firewall`). Il cambio si può fare anche dal telefono collegato a quel
+Wi-Fi: la conferma dalla nuova porta funziona allo stesso modo. Vedi [`ACCESSO_DI_SERVIZIO.md`](ACCESSO_DI_SERVIZIO.md).
 
 Se uno di questi file non è nel formato atteso il cambio si ferma prima di cominciare. Il pannello (utente
 `tspanel`) può lanciare l'helper solo senza argomenti, con una richiesta JSON controllata.

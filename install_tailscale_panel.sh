@@ -267,6 +267,12 @@ NoDelay=true
 WantedBy=sockets.target
 EOF
 
+# The service Wi-Fi socket (install_access.sh) listens on the same port: keep them aligned.
+WIFI_SOCKET_UNIT=/etc/systemd/system/tailscale-panel-wifi.socket
+if [ -f "$WIFI_SOCKET_UNIT" ]; then
+  sed -i "s/^ListenStream=10\.250\.250\.1:[0-9]\{1,5\}\$/ListenStream=10.250.250.1:$PORT/" "$WIFI_SOCKET_UNIT"
+fi
+
 cat > /etc/systemd/system/tailscale-panel.service <<EOF
 [Unit]
 Description=Tailscale Control Panel v1.6.0 HTTPS / Orange Pi Zero

@@ -50,8 +50,15 @@ say 'Registro eventi'
 sh ./install_eventlog.sh || die 'Installazione del registro eventi non riuscita.'
 
 if [ -x /usr/local/libexec/raptor-ap ]; then
-  say 'Wi-Fi annuncio-IP'
-  sh ./install_access.sh --ap on || die 'Aggiornamento del Wi-Fi non riuscito.'
+  # Chi ha spento il Wi-Fi di servizio (--ap off) lo ritrova spento: l'aggiornamento non lo riaccende.
+  if [ "$(systemctl is-enabled raptor-ap.service 2>/dev/null || true)" = enabled ]; then
+    say 'Wi-Fi di servizio'
+    # Se la scheda non ha ancora la password del Wi-Fi (vecchia versione) la chiede qui, da SSH.
+    sh ./install_access.sh --ap on || die 'Aggiornamento del Wi-Fi non riuscito.'
+  else
+    say 'Wi-Fi di servizio'
+    echo 'Spento: lo lascio spento (riattivarlo: sh install_access.sh --ap on).'
+  fi
 fi
 
 sync

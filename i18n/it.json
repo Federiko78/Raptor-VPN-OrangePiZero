@@ -394,6 +394,7 @@
   "Unable to update the incoming firewall: ": "Impossibile aggiornare il firewall in ingresso: ",
   "systemd reload failed: ": "Ricarica di systemd non riuscita: ",
   "Unable to restart the panel socket: ": "Impossibile riavviare il socket del pannello: ",
+  "Unable to update the Wi-Fi firewall: ": "Impossibile aggiornare il firewall del Wi-Fi: ",
   "The panel is not listening on the port.": "Il pannello non è in ascolto sulla porta.",
   "Previous port restored on disk, but the panel did not restart: ": "Porta precedente ripristinata su disco, ma il pannello non è ripartito: ",
   "No pending change with this identifier.": "Nessun cambio in sospeso con questo identificativo.",

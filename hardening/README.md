@@ -23,6 +23,14 @@ Ognuno scrive un solo file di configurazione e si può annullare.
 5. **Prima di consegnare la scheda**: `sudo ./input_firewall.sh install --ssh-lan off`, dopo aver
    verificato che SSH funzioni via Tailscale (`ssh utente@100.x.y.z`).
 
+## Il Wi-Fi di servizio e questo firewall
+
+Il Wi-Fi di servizio (`ACCESSO_DI_SERVIZIO.md`) ha un firewall suo, indipendente da `input_firewall.sh`: due catene
+(`RAPTOR_AP`, `RAPTOR_AP_FWD`, IPv4 e IPv6) agganciate **in cima** a INPUT e FORWARD solo mentre il Wi-Fi è acceso.
+Dal Wi-Fi entrano soltanto il DHCP e la porta del pannello, e niente viene inoltrato verso la LAN o Tailscale, con o
+senza `input_firewall.sh`. Se applichi o rimuovi questo firewall mentre il Wi-Fi è acceso non succede nulla di
+strano: le regole del Wi-Fi stanno sopra e non vengono toccate.
+
 ## Cosa NON fanno
 
 - Non toccano le ACL di Tailscale. Per le schede dei clienti si consiglia di usare un tag

@@ -36,6 +36,9 @@ SERVICE = ('[Unit]\nDescription=Tailscale Control Panel\n\n[Service]\nUser=tspan
 AVAHI = ('<?xml version="1.0" standalone=\'no\'?>\n<service-group>\n  <name replace-wildcards="yes">Tailscale Panel su %%h</name>\n'
          '  <service><type>_https._tcp</type><port>%d</port></service>\n</service-group>\n')
 GUARD = '# Gestito da input_firewall.sh\nPANEL_PORT=%d\nSSH_LAN=1\n'
+WIFI = ('[Unit]\nDescription=Raptor VPN - pannello sul Wi-Fi di servizio\n\n[Socket]\n'
+        'ListenStream=10.250.250.1:%d\nFreeBind=true\nService=tailscale-panel.service\nNoDelay=true\n\n'
+        '[Install]\nWantedBy=sockets.target\n')
 
 
 class FakeSystem:
@@ -95,6 +98,8 @@ class Sandbox(unittest.TestCase):
         self.files = {
             'SOCKET_UNIT': root / 'tailscale-panel.socket',
             'SERVICE_UNIT': root / 'tailscale-panel.service',
+            'WIFI_SOCKET_UNIT': root / 'tailscale-panel-wifi.socket',     # non esiste finche' un test non lo crea
+            'AP_BIN': root / 'raptor-ap',
             'AVAHI': root / 'avahi' / 'tailscale-panel.service',
             'GUARD_CONF': root / 'raptor-input-guard.conf',
             'GUARD_BIN': root / 'raptor-input-guard',
@@ -108,7 +113,7 @@ class Sandbox(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         # MANAGED e' costruito all'import con i percorsi veri: va rifatto con quelli di prova.
-        managed = (('socket', p.SOCKET_UNIT, True), ('service', p.SERVICE_UNIT, True),
+        managed = (('socket', p.SOCKET_UNIT, True), ('wifi', p.WIFI_SOCKET_UNIT, False), ('service', p.SERVICE_UNIT, True),
                    ('avahi', p.AVAHI, False), ('guard', p.GUARD_CONF, False))
         patcher = patch.object(p, 'MANAGED', managed)
         patcher.start()
@@ -164,7 +169,7 @@ class ValidationTests(unittest.TestCase):
 
 class RewriteTests(unittest.TestCase):
     def test_only_the_port_line_changes(self):
-        for kind, template in (('socket', SOCKET), ('service', SERVICE), ('avahi', AVAHI), ('guard', GUARD)):
+        for kind, template in (('socket', SOCKET), ('wifi', WIFI), ('service', SERVICE), ('avahi', AVAHI), ('guard', GUARD)):
             with self.subTest(kind=kind):
                 new = p.rewrite(kind, template % 60000, 5000)
                 self.assertEqual(new, template % 5000)
@@ -674,6 +679,93 @@ class FirewallFollowsThePortTests(unittest.TestCase):
     def test_the_saved_file_still_wins_when_it_exists(self):
         out = self.plan(SOCKET % 5000, conf_text='PANEL_PORT=6000\nSSH_LAN=1\n')
         self.assertIn('porta pannello: 6000', out)
+
+
+class WifiSocketTests(Sandbox):
+    """Con il Wi-Fi di servizio installato il pannello ha un secondo socket e un firewall che nominano la porta."""
+
+    def setUp(self):
+        super().setUp()
+        p.WIFI_SOCKET_UNIT.write_text(WIFI % 60000)
+        p.WIFI_SOCKET_UNIT.chmod(0o644)
+        p.AP_BIN.write_text('#!/bin/sh\n')
+        p.AP_BIN.chmod(0o755)
+
+    def test_the_wifi_socket_follows_the_port_and_nothing_else_in_it_changes(self):
+        self.applied(5000)
+        self.assertEqual(p.WIFI_SOCKET_UNIT.read_text(), WIFI % 5000)
+        self.assertEqual(oct(p.WIFI_SOCKET_UNIT.stat().st_mode & 0o777), '0o644')
+        self.assertEqual(p.SOCKET_UNIT.read_text(), SOCKET % 5000)
+
+    def test_both_sockets_are_restarted_in_one_command(self):
+        self.applied(5000)
+        restarts = [c for c in self.sys.calls if c[:2] == ['systemctl', 'restart']]
+        self.assertEqual(restarts, [['systemctl', 'restart', 'tailscale-panel.socket', 'tailscale-panel-wifi.socket']])
+
+    def test_the_wifi_firewall_is_updated_before_the_sockets_move(self):
+        self.applied(5000)
+        order = [self.sys.index(x) for x in (str(p.AP_BIN) + ' --refresh-firewall', 'systemctl daemon-reload',
+                                             'systemctl restart tailscale-panel.socket')]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(len(set(order)), 3)
+        # il file della porta e' gia' scritto quando il programma del Wi-Fi lo legge
+        self.assertGreater(self.sys.index(str(p.AP_BIN) + ' --refresh-firewall'), self.sys.index('systemd-run'))
+
+    def test_a_failing_wifi_firewall_update_puts_the_old_port_back(self):
+        sid = self.started(5000)['id']
+        original = self.state_of_files()
+        wifi_before = p.WIFI_SOCKET_UNIT.read_text()
+        real = self.sys.__call__
+        state = {'n': 0}
+
+        def flaky(args, timeout=15):
+            if str(args[0]) == str(p.AP_BIN):
+                state['n'] += 1
+                if state['n'] == 1:
+                    self.sys.calls.append([str(a) for a in args])
+                    return subprocess.CompletedProcess(args, 1, '', 'iptables-restore: errore')
+            return real(args, timeout)
+        with patch.object(p, 'shell', flaky):
+            with self.assertRaises(RuntimeError) as ctx:
+                p.apply(sid)
+        self.assertIn('Wi-Fi firewall', str(ctx.exception))
+        self.assertEqual(self.state_of_files(), original)
+        self.assertEqual(p.WIFI_SOCKET_UNIT.read_text(), wifi_before)      # anche il socket Wi-Fi e' tornato indietro
+        self.assertEqual(self.panel_port, 60000)
+
+    def test_rollback_restores_the_wifi_socket_and_firewall_too(self):
+        sid = self.applied(5000)
+        self.sys.calls.clear()
+        p.rollback(sid)
+        self.assertEqual(p.WIFI_SOCKET_UNIT.read_text(), WIFI % 60000)
+        self.assertIn([str(p.AP_BIN), '--refresh-firewall'], self.sys.calls)
+        self.assertEqual(self.panel_port, 60000)
+
+    def test_an_unrecognised_wifi_socket_blocks_the_change_before_any_timer(self):
+        p.WIFI_SOCKET_UNIT.write_text('[Socket]\nListenStream=10.9.9.9:60000\n')
+        with self.assertRaises(RuntimeError):
+            p.start(5000)
+        self.assertFalse([c for c in self.sys.calls if c[0] == 'systemd-run'])
+        self.assertFalse(p.PENDING.exists())
+
+    def test_without_the_service_wifi_nothing_extra_runs(self):
+        p.WIFI_SOCKET_UNIT.unlink()
+        p.AP_BIN.unlink()
+        self.applied(5000)
+        restarts = [c for c in self.sys.calls if c[:2] == ['systemctl', 'restart']]
+        self.assertEqual(restarts, [['systemctl', 'restart', 'tailscale-panel.socket']])
+        self.assertFalse([c for c in self.sys.calls if '--refresh-firewall' in c])
+
+    def test_wifi_socket_without_the_program_still_moves_with_the_port(self):
+        p.AP_BIN.unlink()
+        self.applied(5000)
+        self.assertEqual(p.WIFI_SOCKET_UNIT.read_text(), WIFI % 5000)
+        self.assertFalse([c for c in self.sys.calls if '--refresh-firewall' in c])
+
+    def test_set_port_from_the_root_shell_moves_the_wifi_too(self):
+        p.set_port(5000)
+        self.assertEqual(p.WIFI_SOCKET_UNIT.read_text(), WIFI % 5000)
+        self.assertIn([str(p.AP_BIN), '--refresh-firewall'], self.sys.calls)
 
 
 class BootRecoveryTests(Sandbox):

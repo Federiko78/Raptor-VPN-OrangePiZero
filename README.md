@@ -15,14 +15,14 @@ L'installatore collega la scheda alla LAN del cliente, apre il pannello dal brow
 - **Guard di forwarding** `iptables -t mangle` che parte prima di `tailscaled` e blocca per default `tailscale0 → LAN`.
 - DHCP o IP statico via Netplan, con **conferma entro 150 s** e rollback automatico.
 - Helper root con schema JSON fisso, nessuna shell; `sudo` limitato a cinque programmi, senza argomenti.
-- **Wi-Fi "Raptor VPN - <IP>"** per ~3 minuti dopo l'avvio: l'installatore legge l'IP assegnato dal DHCP dal telefono.
+- **Wi-Fi di servizio** "Raptor VPN - <IP>", collegabile con una password scelta all'installazione: per 10 minuti dopo ogni avvio, dal telefono apri il pannello senza conoscere la rete cablata. Dal Wi-Fi si raggiunge solo il pannello.
 - **Account Tailscale dal pannello**: accesso con link oppure con chiave di autenticazione + tag, **spegnimento e riaccensione di Tailscale**, scollegamento dall'account, senza SSH. Vedi [`ACCOUNT_TAILSCALE.md`](ACCOUNT_TAILSCALE.md).
 - **Grafica Raptor**: stesso stile nero e oro del pannello Raptor AI, con menu, tema scuro e versione per telefono.
 - **Registro eventi** persistente (JSON Lines) con avvii, spegnimenti e **mancanze di corrente**, visibile nel pannello (ultima scheda). Vedi [`REGISTRO_EVENTI.md`](REGISTRO_EVENTI.md).
 - **Statistiche dei riavvii** in cima al pannello (oggi, settimana, mese, anno, con le mancanze di corrente) e contatori nella sezione Eventi.
 - **Due lingue**, inglese (predefinita) e italiano, scelte con il selettore EN | IT in alto: i testi stanno in `i18n/*.json`. Vedi [`LINGUE.md`](LINGUE.md).
 - **Porta del pannello cambiabile dall'interfaccia**, nella scheda Ethernet insieme a DHCP/IP statico, con IP attuale e indirizzo web in evidenza (per esempio se il router del cliente usa già la 60000): il cambio va confermato dalla nuova porta entro 150 secondi, altrimenti la scheda torna da sola alla precedente; la porta scelta resta dopo gli aggiornamenti. Vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md).
-- **Wi-Fi che annuncia l'IP** (`Raptor VPN - <IP>`, non collegabile, circa 3 minuti dopo ogni avvio): per trovare la scheda in una rete che non conosci. Vedi [`ACCESSO_DI_SERVIZIO.md`](ACCESSO_DI_SERVIZIO.md).
+- **Wi-Fi di servizio** (`Raptor VPN - <IP>`, protetto dalla password scelta all'installazione, 10 minuti dopo ogni avvio): ti colleghi dal telefono e apri `https://10.250.250.1:60000` per configurare la scheda anche in una rete che non conosci. Vedi [`ACCESSO_DI_SERVIZIO.md`](ACCESSO_DI_SERVIZIO.md).
 
 ## Installazione
 
@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/Federiko78/Raptor-VPN-OrangePiZero/
 Il comando installa git e python3, scarica il progetto in `/root/Raptor-VPN-OrangePiZero` e avvia l'installer, che ti chiede:
 
 - la **password del pannello** (minimo 12 caratteri);
-- se attivare il **Wi-Fi che annuncia l'IP**.
+- se attivare il **Wi-Fi di servizio** e, in tal caso, la **sua password** (da 12 a 63 caratteri, la scegli tu).
 
 Alla fine l'installer verifica da solo l'installazione e stampa l'indirizzo del pannello. Serve una sessione SSH con terminale (le domande si rispondono da tastiera).
 
@@ -81,7 +81,7 @@ L'installer è pensato **solo per un Armbian pulito**: si ferma se trova credenz
 3. Nella scheda **Account** collega Tailscale (con un link oppure con una chiave di autenticazione): non serve nessun comando da SSH. Vedi [`ACCOUNT_TAILSCALE.md`](ACCOUNT_TAILSCALE.md).
 4. Poi scegli le rotte da pubblicare (scheda **Rotte** e **Dispositivi**). All'inizio non è pubblicata nessuna rotta.
 
-La porta 60000 si può cambiare dal pannello, scheda **Ethernet** (vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md)). Se non conosci l'IP della scheda, dopo ogni avvio compare per circa 3 minuti il Wi-Fi **`Raptor VPN - <IP>`** (non collegabile: il nome indica l'IP), se lo hai attivato durante l'installazione. È descritto in [`ACCESSO_DI_SERVIZIO.md`](ACCESSO_DI_SERVIZIO.md).
+La porta 60000 si può cambiare dal pannello, scheda **Ethernet** (vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md)). Se non conosci la rete a cui è attaccata la scheda, dopo ogni avvio compare per 10 minuti il Wi-Fi **`Raptor VPN - <IP>`**, se lo hai attivato durante l'installazione: collega il telefono con la password scelta e apri `https://10.250.250.1:60000`. È descritto in [`ACCESSO_DI_SERVIZIO.md`](ACCESSO_DI_SERVIZIO.md).
 
 ## Aggiornamento (scheda già installata)
 
@@ -93,7 +93,7 @@ cd /root/Raptor-VPN-OrangePiZero && sh update.sh
 
 Se il progetto sta in un'altra cartella, entra in quella. Con un utente normale al posto di root: `cd ~/Raptor-VPN-OrangePiZero && sudo sh update.sh`.
 
-Lo script scarica l'ultima versione del ramo in uso (di norma `main`), controlla l'integrità dei file e aggiorna pannello, registro eventi e, se c'è, il Wi-Fi che annuncia l'IP. Al termine fa le verifiche. **Non tocca**: password del pannello, account Tailscale, impostazioni di rete (DHCP/IP statico), rotte scelte e porta del pannello. Il pannello si riavvia: dopo l'aggiornamento devi rifare l'accesso.
+Lo script scarica l'ultima versione del ramo in uso (di norma `main`), controlla l'integrità dei file e aggiorna pannello, registro eventi e, se c'è e non l'hai spento, il Wi-Fi di servizio (se la scheda non ha ancora la password del Wi-Fi, te la chiede in quel momento). Al termine fa le verifiche. **Non tocca**: password del pannello, account Tailscale, impostazioni di rete (DHCP/IP statico), rotte scelte e porta del pannello. Il pannello si riavvia: dopo l'aggiornamento devi rifare l'accesso.
 
 Una scheda installata quando la porta predefinita era la **8443** resta sulla 8443 anche dopo l'aggiornamento (la porta scelta non viene mai cambiata di nascosto): per passare alla 60000 usa la scheda **Ethernet** del pannello, sezione *Cambia la porta del pannello*.
 
@@ -119,7 +119,8 @@ Per sapere a che versione è la scheda: in alto a destra nel pannello c'è *Web 
 python3 test_release.py      # test simulati, non toccano la rete
 python3 test_security.py     # server HTTPS reale su 127.0.0.1 (serve openssl)
 python3 test_access.py       # indirizzi link-local, pulizia del vecchio IP di recupero
-python3 test_ap.py           # Wi-Fi annuncio-IP
+python3 test_ap.py           # Wi-Fi di servizio (anche firewall con pacchetti veri e installer)
+python3 test_panel_sockets.py # pannello su due socket (cavo e Wi-Fi)
 python3 test_port.py         # cambio porta del pannello
 python3 test_eventlog.py     # registro eventi (scrittore)
 python3 test_tsauth.py       # accesso Tailscale (programma root)

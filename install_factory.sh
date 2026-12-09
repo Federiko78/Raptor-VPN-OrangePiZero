@@ -161,7 +161,7 @@ say 'Registro eventi (avvii, spegnimenti, mancanza di corrente)'
 # Non fatale, come l'accesso di servizio: si puo' rilanciare a parte.
 sh "$BASE/install_eventlog.sh" || printf 'AVVISO: registro eventi non installato. Rilanciare: sh install_eventlog.sh\n' >&2
 
-say 'Accesso di servizio: Wi-Fi che annuncia l’IP'
+say 'Accesso di servizio: Wi-Fi per configurare la scheda dal telefono'
 # Non fatale: il pannello e' gia' installato e funzionante; si puo' rilanciare a parte.
 sh "$BASE/install_access.sh" || printf 'AVVISO: accesso di servizio non completato. Rilanciare: sh install_access.sh\n' >&2
 
@@ -184,7 +184,8 @@ printf '3) Apri https://IP-ETHERNET:60000 sul PC nella LAN (la porta si cambia d
 printf '4) LAN OFF, nessun host scelto, nessuna rotta. Configura solo quando pronto.\n'
 printf '5) Prima di pubblicare subnet: regole tailnet + approvazione rotta.\n'
 printf '6) Non aprire TCP 60000 verso Internet.\n'
-printf '7) Wi-Fi "Raptor VPN - <IP>": vedi ACCESSO_DI_SERVIZIO.md.\n'
+printf '7) Senza conoscere la rete: dopo ogni avvio, per 10 minuti, collega il telefono al Wi-Fi "Raptor VPN - <IP>" (password scelta ora)\n'
+printf '   e apri https://10.250.250.1:60000 (porta del pannello). Vedi ACCESSO_DI_SERVIZIO.md.\n'
 printf '8) Riavvii e mancanze di corrente: scheda Eventi del pannello (REGISTRO_EVENTI.md).\n'
 printf '9) Per aggiornare in futuro: cd %s && sh update.sh\n' "$BASE"
 printf '=====================================================\n'

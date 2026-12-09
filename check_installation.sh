@@ -178,12 +178,22 @@ else
 fi
 if [ -x /usr/local/libexec/raptor-ap ]; then
   if [ "$(systemctl is-enabled raptor-ap.service 2>/dev/null || true)" = enabled ]; then
-    line 'Wi-Fi annuncio IP' 'OK (abilitato)'
+    line 'Wi-Fi di servizio' 'OK (abilitato)'
+    # Un Wi-Fi acceso ma incompleto non serve a niente: password, secondo socket e programmi.
+    if [ ! -s /etc/raptor-ap.psk ]; then
+      line 'Wi-Fi di servizio' 'DA VERIFICARE: nessuna password (sh install_access.sh --password)'
+    fi
+    if [ ! -e /etc/systemd/system/tailscale-panel-wifi.socket ] || ! systemctl is-active --quiet tailscale-panel-wifi.socket; then
+      line 'Wi-Fi di servizio' 'DA VERIFICARE: pannello non in ascolto sul Wi-Fi (sh install_access.sh --ap on)'
+    fi
+    for tool in hostapd dnsmasq iptables; do
+      command -v "$tool" >/dev/null 2>&1 || line 'Wi-Fi di servizio' "DA VERIFICARE: manca $tool (sh install_access.sh --ap on)"
+    done
   else
-    line 'Wi-Fi annuncio IP' 'installato ma disattivato'
+    line 'Wi-Fi di servizio' 'installato ma disattivato'
   fi
 else
-  line 'Wi-Fi annuncio IP' 'non installato (facoltativo)'
+  line 'Wi-Fi di servizio' 'non installato (facoltativo)'
 fi
 printf '\n'
 if [ "$ok" = 1 ]; then
