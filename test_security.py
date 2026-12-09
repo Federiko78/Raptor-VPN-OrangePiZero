@@ -167,7 +167,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn('href="/lang?set=it"', html)
 
     # ---------------------------------------------------------------- accesso Tailscale dal pannello
-    TS_PATHS = ('/api/tailscale/login', '/api/tailscale/logout', '/api/tailscale/connect', '/api/tailscale/down')
+    TS_PATHS = ('/api/tailscale/login', '/api/tailscale/logout', '/api/tailscale/connect', '/api/tailscale/down', '/api/tailscale/rename')
 
     def post_json(self, path, payload, token, csrf, content_type='application/json'):
         headers = {'Cookie': token, 'Content-Type': content_type}
@@ -221,6 +221,22 @@ class ServerTests(unittest.TestCase):
             with patch.object(p, 'tailscale_auth') as auth:
                 self.assertEqual(self.post_json(path, {'tags': ['tag:a']}, token, csrf)[0], 400, path)
             auth.assert_not_called()
+
+    def test_tailscale_rename_forwards_only_the_name(self):
+        token, csrf = self.session()
+        with patch.object(p, 'tailscale_auth', return_value={'ok': True}) as auth:
+            status, _, _ = self.post_json('/api/tailscale/rename', {'hostname': 'raptor-2'}, token, csrf)
+        self.assertEqual(status, 200)
+        auth.assert_called_once_with({'action': 'rename', 'hostname': 'raptor-2'})
+        for payload in ([], {}, {'hostname': 5}, {'hostname': ['a']}, {'hostname': None}, {'hostname': 'a', 'tags': ['tag:a']},
+                        {'hostname': 'a', 'action': 'logout'}, {'name': 'a'}):
+            with patch.object(p, 'tailscale_auth') as auth:
+                status, _, _ = self.post_json('/api/tailscale/rename', payload, token, csrf)
+            self.assertEqual(status, 400, payload)
+            auth.assert_not_called()
+        with patch.object(p, 'tailscale_auth', return_value={'ok': False, 'error': 'nome rifiutato'}):
+            status, _, body = self.post_json('/api/tailscale/rename', {'hostname': 'raptor-2'}, token, csrf)
+        self.assertEqual((status, json.loads(body)['error']), (400, 'nome rifiutato'))
 
     def test_tailscale_logout_connect_and_failure(self):
         token, csrf = self.session()

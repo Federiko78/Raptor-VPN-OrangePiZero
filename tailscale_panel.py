@@ -606,6 +606,9 @@ DASH = r'''<header class="top"><a class="brand" href="#top"><span class="eye" ro
 <div id="accConnected" hidden>
 <p id="accConnectedText"></p>
 <p id="accTagsRow" hidden><strong>[[acc.tags_label]]</strong> <span class="value" id="accTags">-</span></p>
+<form id="accRenameForm" autocomplete="off"><div class="formgrid"><div class="field"><label for="accRenameName">[[acc.rename_label]]</label><input id="accRenameName" type="text" placeholder="{{acc.name_ph}}" spellcheck="false" maxlength="63" autocomplete="off" autocapitalize="none" autocorrect="off"></div></div>
+<p class="passwordinfo">[[acc.rename_help]]</p>
+<div class="buttonrow"><button class="action" id="accRenameGo" type="submit">[[acc.rename_go]]</button><span id="accRenameMsg" class="netmessage" role="status"></span></div></form>
 <div class="buttonrow"><button class="quiet" id="accOff" type="button">[[acc.off]]</button><button class="danger" id="accLogout" type="button">[[acc.logout]]</button></div>
 <div id="accOffBox" class="notice warnnotice" hidden>[[acc.off_confirm]]
 <div class="buttonrow"><button class="danger" id="accOffYes" type="button">[[acc.off_yes]]</button><button class="quiet" id="accOffNo" type="button">[[acc.cancel]]</button></div></div>
@@ -987,7 +990,7 @@ $('passwordForm').addEventListener('submit',async e=>{
 });
 setInterval(()=>{if(pendingId||portPendingId){refresh();}},6000);
 const stateLabel=s=>has('state.'+s)?T('state.'+s):s;
-let accWaiting=false;
+let accWaiting=false,accHost='',accRenameDirty=false;
 function safeAuthUrl(u){try{const x=new URL(u);return x.protocol==='https:'&&/(^|[.])tailscale[.]com$/.test(x.hostname)&&x.pathname.startsWith('/a/')&&!x.username&&!x.password&&!x.port;}catch(e){return false;}}
 function accNote(t,error){$('accNote').textContent=t;$('accNote').className='netmessage '+(error?'err':'ok');}
 function accMsg(t,error){$('accMsg').textContent=t;$('accMsg').className='netmessage '+(error?'err':'ok');}
@@ -1011,6 +1014,8 @@ function renderAccount(d){
  if(connected){
   $('accConnectedText').innerHTML=T('acc.connected',{tailnet:escapeHtml(d.tailnet),host:escapeHtml(d.hostname)});
   const tags=Array.isArray(d.tags)?d.tags:[];$('accTagsRow').hidden=!tags.length;$('accTags').textContent=tags.join(', ');
+  accHost=d.hostname&&d.hostname!=='-'?d.hostname:'';
+  if(!accRenameDirty)$('accRenameName').value=accHost;
  }
  const pending=needsLogin&&showLink(d.auth_url);
  if(!pending&&!needsLogin)$('accLink').hidden=true;
@@ -1037,6 +1042,19 @@ $('accForm').addEventListener('submit',async e=>{
   await refresh();
  }catch(error){accMsg(error.message,true);}
  finally{$('accGo').disabled=false;}
+});
+function accRenameMsg(t,error){$('accRenameMsg').textContent=t;$('accRenameMsg').className='netmessage '+(error?'err':'ok');}
+$('accRenameForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const name=$('accRenameName').value.trim().toLowerCase().replace(/^-+|-+$/g,'');
+ if(!name){accRenameMsg(T('acc.rename_empty'),true);return;}
+ if(name===accHost){accRenameDirty=false;accRenameMsg(T('acc.rename_same'),false);return;}
+ $('accRenameGo').disabled=true;accRenameMsg(T('acc.rename_busy'),false);
+ try{
+  await postJson('/api/tailscale/rename',{hostname:name});
+  accRenameDirty=false;await refresh();accRenameMsg(T('acc.rename_ok'),false);
+ }catch(error){accRenameMsg(error.message,true);}
+ finally{$('accRenameGo').disabled=false;}
 });
 $('accCopy').addEventListener('click',async()=>{
  try{await navigator.clipboard.writeText($('accLinkA').textContent);$('accCopy').textContent=T('acc.copied');}
@@ -1129,9 +1147,10 @@ async function loadEvents(){
 $('refreshEvents').addEventListener('click',loadEvents);
 $('statsRefresh').addEventListener('click',loadEvents);
 setInterval(()=>{if(!document.hidden)loadEvents();},60000);
-for(const id of ['accName','accTagsIn'])$(id).addEventListener('input',()=>{
+for(const id of ['accName','accTagsIn','accRenameName'])$(id).addEventListener('input',()=>{
  const el=$(id),old=el.value;let v=old.toLowerCase();
- if(id==='accName')v=v.replace(/[\s_]+/g,'-');
+ if(id==='accRenameName'){accRenameDirty=true;accRenameMsg('',false);}    // chi sta scrivendo non viene sovrascritto dall'aggiornamento
+ if(id!=='accTagsIn')v=v.replace(/[\s_]+/g,'-');
  if(v!==old){const p=el.selectionStart;el.value=v;try{el.setSelectionRange(p,p);}catch(e){}}
 });
 refresh();
@@ -1431,7 +1450,7 @@ class Handler(BaseHTTPRequestHandler):
                 if proc.returncode or not result.get('ok'):
                     return self._json(400, {'error':str(result.get('error') or proc.stderr.strip() or 'Port error')[:500]})
                 return self._json(200,result)
-            if path in ('/api/tailscale/login', '/api/tailscale/logout', '/api/tailscale/connect', '/api/tailscale/down'):
+            if path in ('/api/tailscale/login', '/api/tailscale/logout', '/api/tailscale/connect', '/api/tailscale/down', '/api/tailscale/rename'):
                 if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                     return self._json(415, {'error':'Unsupported Content-Type'})
                 if not self._csrf(session, self.headers.get('X-CSRF-Token', '')):
@@ -1449,6 +1468,10 @@ class Handler(BaseHTTPRequestHandler):
                         request['tags'] = payload.get('tags', [])
                     elif set(payload) - {'mode', 'hostname'}:
                         raise ValueError('Invalid login request.')
+                elif path == '/api/tailscale/rename':
+                    if set(payload) != {'hostname'} or not isinstance(payload['hostname'], str):
+                        raise ValueError('Invalid board name.')
+                    request = {'action':'rename', 'hostname':payload['hostname']}
                 else:
                     if payload:
                         raise ValueError('Invalid request.')

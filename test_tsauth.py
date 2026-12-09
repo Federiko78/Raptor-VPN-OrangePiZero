@@ -50,6 +50,12 @@ if args[:1] == ['down']:
         cfg['status'] = cfg['after_down_status']
         json.dump(cfg, open(os.path.join(base, 'cfg.json'), 'w'))
     sys.exit(cfg.get('down_code', 0))
+if args[:1] == ['set']:
+    sys.stdout.write(cfg.get('set_out', ''))
+    if cfg.get('after_set_status'):
+        cfg['status'] = cfg['after_set_status']
+        json.dump(cfg, open(os.path.join(base, 'cfg.json'), 'w'))
+    sys.exit(cfg.get('set_code', 0))
 if args[:1] == ['logout']:
     sys.stdout.write(cfg.get('logout_out', ''))
     sys.exit(cfg.get('logout_code', 0))
@@ -68,7 +74,7 @@ class Base(unittest.TestCase):
         self.fake.chmod(0o755)
         self.configure(status={'BackendState': 'NeedsLogin'})
         for name, value in (('TAILSCALE', str(self.fake)), ('RUN_DIR', str(self.base / 'run')),
-                            ('LOCK_PATH', str(self.base / 'lock')), ('CONNECT_SETTLE', 0.2)):
+                            ('LOCK_PATH', str(self.base / 'lock')), ('CONNECT_SETTLE', 0.2), ('RENAME_SETTLE', 0.6)):
             patcher = patch.object(a, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -230,6 +236,69 @@ class LogoutTests(Base):
         code, result = self.main({'action': 'logout'})
         self.assertEqual(code, 1)
         self.assertIn('permission denied', result['error'])
+
+
+class RenameTests(Base):
+    RUNNING = {'BackendState': 'Running', 'Self': {'HostName': 'orangepizero'}}
+
+    def set_calls(self):
+        return [c for c in self.calls() if c[:1] == ['set']]
+
+    def test_valid_and_rejected_requests(self):
+        self.assertEqual(a.validate({'action': 'rename', 'hostname': 'raptor-cliente1'}), ('rename', {'hostname': 'raptor-cliente1'}))
+        for body in ({'action': 'rename'}, {'action': 'rename', 'hostname': ''}, {'action': 'rename', 'hostname': None},
+                     {'action': 'rename', 'hostname': 'A'}, {'action': 'rename', 'hostname': 'a b'}, {'action': 'rename', 'hostname': 'x_y'},
+                     {'action': 'rename', 'hostname': '-x'}, {'action': 'rename', 'hostname': 'x-'}, {'action': 'rename', 'hostname': 'x' * 64},
+                     {'action': 'rename', 'hostname': 'x;reboot'}, {'action': 'rename', 'hostname': '--ssh'}, {'action': 'rename', 'hostname': 7},
+                     {'action': 'rename', 'hostname': 'ok', 'tags': ['tag:a']}, {'action': 'rename', 'hostname': 'ok', 'key': KEY}):
+            with self.assertRaises(a.Refused, msg=repr(body)):
+                a.validate(body)
+
+    def test_it_runs_only_tailscale_set_with_the_name(self):
+        self.configure(status=self.RUNNING, after_set_status={'BackendState': 'Running', 'Self': {'HostName': 'raptor-cliente'}})
+        self.assertEqual(self.main({'action': 'rename', 'hostname': 'raptor-cliente'}), (0, {'ok': True}))
+        self.assertEqual(self.set_calls(), [['set', '--hostname=raptor-cliente']], 'nessun altro flag: rotte, DNS e tag restano come sono')
+        self.assertEqual([c for c in self.calls() if c[:1] not in (['status'], ['set'])], [], 'niente login, logout, up o down')
+
+    def test_it_waits_until_the_new_name_shows_up_in_the_status(self):
+        # senza attesa il pannello, rileggendo lo stato subito dopo, mostrerebbe ancora il nome vecchio
+        self.configure(status=self.RUNNING)
+        started = __import__('time').monotonic()
+        self.assertEqual(self.main({'action': 'rename', 'hostname': 'raptor-cliente'})[0], 0)
+        self.assertGreaterEqual(__import__('time').monotonic() - started, 0.5, 'il nome non e\' mai comparso: ha atteso fino al limite')
+        self.configure(status=self.RUNNING, after_set_status={'BackendState': 'Running', 'Self': {'HostName': 'raptor-cliente'}})
+        started = __import__('time').monotonic()
+        self.assertEqual(self.main({'action': 'rename', 'hostname': 'raptor-cliente'})[0], 0)
+        self.assertLess(__import__('time').monotonic() - started, 0.5, 'il nome e\' comparso subito: nessuna attesa')
+
+    def test_a_stopped_board_is_not_waited_for(self):
+        self.configure(status={'BackendState': 'Stopped'})
+        with patch.object(a, 'RENAME_SETTLE', 30):
+            started = __import__('time').monotonic()
+            self.assertEqual(self.main({'action': 'rename', 'hostname': 'raptor-cliente'}), (0, {'ok': True}))
+        self.assertLess(__import__('time').monotonic() - started, 3)
+        self.assertEqual(self.set_calls(), [['set', '--hostname=raptor-cliente']])
+
+    def test_failure_is_reported_with_the_reason(self):
+        self.configure(status=self.RUNNING, set_code=1, set_out='permission denied\n')
+        code, result = self.main({'action': 'rename', 'hostname': 'raptor-cliente'})
+        self.assertEqual(code, 1)
+        self.assertEqual(result['error'], 'Unable to change the board name: permission denied')
+        self.configure(status=self.RUNNING, set_code=1, set_out='')
+        self.assertEqual(self.main({'action': 'rename', 'hostname': 'raptor-cliente'})[1]['error'],
+                         'Unable to change the board name: no answer from Tailscale.')
+
+    def test_missing_binary(self):
+        with patch.object(a, 'TAILSCALE', str(self.base / 'non-esiste')):
+            code, result = self.main({'action': 'rename', 'hostname': 'raptor-cliente'})
+        self.assertEqual(code, 1)
+        self.assertTrue(result['error'].startswith('Unable to change the board name: '))
+
+    def test_injection_attempts_never_reach_the_command(self):
+        for name in ('x --ssh', 'x;reboot', '$(id)', '--advertise-exit-node', 'x\n--ssh', 'x\x00y'):
+            code, _ = self.main({'action': 'rename', 'hostname': name})
+            self.assertEqual(code, 1, repr(name))
+        self.assertEqual(self.set_calls(), [])
 
 
 class DownTests(Base):

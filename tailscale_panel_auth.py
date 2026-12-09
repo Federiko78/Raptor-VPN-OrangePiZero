@@ -9,6 +9,8 @@ Legge UNA richiesta JSON da stdin e risponde con UNA riga JSON. Azioni:
       Accesso senza browser con una chiave di autenticazione (e, se serve, i tag). La chiave passa
       da un file 0600 su /run (memoria, mai sulla microSD) e non compare mai tra gli argomenti dei
       programmi ne' nelle risposte.
+  {"action": "rename", "hostname": "nuovo-nome"}
+      Cambia il nome della scheda nella rete Tailscale (tailscale set --hostname), senza rifare l'accesso.
   {"action": "connect"}
       Riattiva una scheda gia' autenticata ma ferma ("tailscale down"), senza cambiare impostazioni.
   {"action": "logout"}
@@ -40,6 +42,7 @@ LOGIN_URL_WAIT = '15s'
 LOGIN_KEY_WAIT = '45s'
 CONNECT_RUN_SECONDS = 25    # limite per "tailscale up" (senza opzioni: niente --timeout, vedi connect())
 CONNECT_SETTLE = 8.0        # dopo "up" lo stato puo' impiegare qualche istante a diventare Running
+RENAME_SETTLE = 6.0         # dopo "set --hostname" il nuovo nome arriva nello stato dopo qualche istante
 
 
 class Refused(Exception):
@@ -81,6 +84,7 @@ def validate(body):
     action = body['action']
     allowed = {'login_url': {'action', 'hostname'},
                'login_key': {'action', 'key', 'tags', 'hostname'},
+               'rename': {'action', 'hostname'},
                'connect': {'action'},
                'down': {'action'},
                'logout': {'action'}}.get(action)
@@ -89,6 +93,8 @@ def validate(body):
     if action in ('logout', 'connect', 'down'):
         return action, {}
     params = {'hostname': check_hostname(body.get('hostname'))}
+    if action == 'rename' and not params['hostname']:
+        raise Refused('Write the board name.')
     if action == 'login_key':
         params['key'] = check_key(body.get('key'))
         params['tags'] = check_tags(body.get('tags'))
@@ -121,6 +127,18 @@ def backend_state():
     url = url if isinstance(url, str) and URL_RE.fullmatch(url) else ''
     state = data.get('BackendState')
     return (state if isinstance(state, str) else None), url
+
+
+def self_hostname():
+    """Il nome che Tailscale mostra per questa scheda (None se non si legge)."""
+    code, text = run([TAILSCALE, 'status', '--json'], 10)
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    node = data.get('Self') if isinstance(data, dict) else None
+    name = node.get('HostName') if isinstance(node, dict) else None
+    return name if isinstance(name, str) else None
 
 
 def scrub(text, secret=''):
@@ -181,6 +199,20 @@ def login_key(params):
     return {'ok': True, 'connected': True}
 
 
+def rename(params):
+    """Cambia il nome della scheda: "tailscale set --hostname=NOME" non tocca rotte, DNS, tag ne' l'accesso."""
+    code, text = run([TAILSCALE, 'set', '--hostname=' + params['hostname']], 20)
+    if code != 0:
+        raise Refused('Unable to change the board name: ' + (scrub(text) or 'no answer from Tailscale.'))
+    # Il nuovo nome compare nello stato dopo qualche istante: si aspetta un po' (solo se la scheda e' accesa),
+    # cosi' il pannello, rileggendo lo stato subito dopo, mostra gia' il nome nuovo.
+    state, _ = backend_state()
+    deadline = time.monotonic() + (RENAME_SETTLE if state == 'Running' else 0)
+    while self_hostname() != params['hostname'] and time.monotonic() < deadline:
+        time.sleep(0.5)
+    return {'ok': True}
+
+
 def connect(_params):
     state, _ = backend_state()
     if state == 'Running':
@@ -221,7 +253,7 @@ def logout(_params):
     return {'ok': True}
 
 
-ACTIONS = {'login_url': login_url, 'login_key': login_key, 'connect': connect, 'down': down, 'logout': logout}
+ACTIONS = {'login_url': login_url, 'login_key': login_key, 'rename': rename, 'connect': connect, 'down': down, 'logout': logout}
 
 
 def main():

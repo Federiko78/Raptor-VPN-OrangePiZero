@@ -27,6 +27,17 @@ Per schede da consegnare ai clienti, senza usare un account personale:
 
 3. Nel pannello scegli **Accedi con chiave e tag**, incolla la chiave, scrivi i tag separati da virgola (`tag:cliente`) e premi **Collega con la chiave**.
 
+## Cambiare il nome della scheda
+
+Il nome della scheda nella tailnet è facoltativo al primo accesso: se non lo scrivi, Tailscale usa il nome del sistema (per esempio `orangepizero`).
+Quando la scheda è **Collegata**, nella scheda Account compare il campo **Nome della scheda nella rete Tailscale** già riempito con il nome in uso:
+cambialo e premi **Salva il nome**. Il collegamento non si interrompe e non servono né un nuovo link né una nuova chiave.
+
+- Il pannello esegue `tailscale set --hostname=NOME`, che cambia **solo il nome**: rotte, DNS, tag e alias restano come sono.
+- Vale la regola di sempre: solo lettere minuscole, numeri e trattini (massimo 63); la maiuscola viene trasformata subito, spazi e trattini bassi diventano `-`.
+- Se nel tuo account esiste già un dispositivo con lo stesso nome, Tailscale aggiunge un numero in fondo al nome usato in rete (per esempio `raptor-2`): in quel caso controlla il nome in [Admin → Machines](https://login.tailscale.com/admin/machines).
+- Se in passato hai già rinominato la scheda dalla console di Tailscale, il nome della console può essere diverso da quello mostrato qui.
+
 ## Spegnere, riaccendere e scollegare
 
 Con la scheda collegata ci sono due pulsanti, che fanno cose diverse:

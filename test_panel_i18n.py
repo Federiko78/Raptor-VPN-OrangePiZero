@@ -247,6 +247,12 @@ const errors=[];process.on('unhandledRejection',e=>errors.push(String(e)));
  if(cfg.clicks){out.hidden=[];for(const id of cfg.clicks){await E(id).handlers.click();await new Promise(r=>setTimeout(r,40));
    out.hidden.push(Object.fromEntries(['accOff','accOffBox','accLogout','accLogoutBox'].map(k=>[k,E(k).hidden])));}
   out.posted=Object.keys(bodies);out.calls=calls;out.accNote=txt('accNote');}
+ if(cfg.rename){const R=cfg.rename;out.renameField0=E('accRenameName').value;
+  if(R.value!==undefined){E('accRenameName').value=R.value;E('accRenameName').handlers.input();out.renameTyped=E('accRenameName').value;
+   await vm.runInContext('refresh()',ctx);out.renameAfterRefresh=E('accRenameName').value;}
+  if(R.submit){const before=calls.length;await E('accRenameForm').handlers.submit({preventDefault(){}});await new Promise(r=>setTimeout(r,40));
+   out.renameSent=bodies['/api/tailscale/rename'];out.renameMsg=txt('accRenameMsg');out.renameMsgClass=E('accRenameMsg').className;
+   out.renameButtonDisabled=E('accRenameGo').disabled;out.renameFetches=calls.slice(before);out.renameFieldEnd=E('accRenameName').value;}}
  if(cfg.port_submit){E('portInput').value=cfg.port_submit.value;await E('portForm').handlers.submit({preventDefault(){}});await new Promise(r=>setTimeout(r,40));}
  if(cfg.port_confirm){const b=E('confirmPort');await (b.onclick||b.handlers.click)();await new Promise(r=>setTimeout(r,40));}
  out.later=later.map(x=>x[1]);if(cfg.flush_later){later.forEach(x=>x[0]());}
@@ -457,6 +463,52 @@ class JavaScriptRuntimeTests(unittest.TestCase):
         reply = {'/api/tailscale/down': {'ok': False, 'body': {'ok': False, 'error': 'Unable to turn Tailscale off: permission denied'}}}
         out = self.run_page('it', clicks=['accOff', 'accOffYes'], extra=reply)
         self.assertEqual(out['accNote'], 'Impossibile spegnere Tailscale: permission denied')
+
+    # --- nome della scheda -------------------------------------------------------------------------
+    def test_rename_field_starts_with_the_current_name(self):
+        out = self.run_page(rename={})
+        self.assertEqual(out['renameField0'], 'raptor-cliente')
+        out = self.run_page(status=status_body(hostname='-'), rename={})
+        self.assertEqual(out['renameField0'], '', 'nome non leggibile: il campo resta vuoto, non scrive un trattino')
+
+    def test_rename_field_lowercases_and_is_not_overwritten_by_a_refresh_while_typing(self):
+        out = self.run_page(rename={'value': 'Raptor_Nuovo 2'})
+        self.assertEqual(out['renameTyped'], 'raptor-nuovo-2')
+        self.assertEqual(out['renameAfterRefresh'], 'raptor-nuovo-2')
+
+    def test_rename_saves_the_name_and_rereads_the_status(self):
+        reply = {'/api/tailscale/rename': {'body': {'ok': True}}}
+        out = self.run_page(rename={'value': ' -Raptor-Nuovo- ', 'submit': True}, extra=reply)
+        self.assertEqual(out['renameSent'], {'hostname': 'raptor-nuovo'})
+        self.assertEqual(out['renameFetches'], ['/api/tailscale/rename', '/api/status'])
+        self.assertEqual((out['renameMsg'], out['renameMsgClass']), ('Name saved.', 'netmessage ok'))
+        self.assertFalse(out['renameButtonDisabled'])
+        # dopo il salvataggio il campo torna a seguire il nome letto dalla scheda (qui lo stato finto non cambia)
+        self.assertEqual(out['renameFieldEnd'], 'raptor-cliente')
+
+    def test_rename_does_nothing_for_an_empty_or_unchanged_name(self):
+        reply = {'/api/tailscale/rename': {'body': {'ok': True}}}
+        out = self.run_page(rename={'value': '  - ', 'submit': True}, extra=reply)
+        self.assertNotIn('renameSent', out)
+        self.assertEqual((out['renameMsg'], out['renameMsgClass']), ('Write the board name.', 'netmessage err'))
+        out = self.run_page('it', rename={'value': 'raptor-cliente', 'submit': True}, extra=reply)
+        self.assertNotIn('renameSent', out)
+        self.assertEqual(out['renameMsg'], 'Questo è già il nome della scheda.')
+        self.assertEqual(out['renameFetches'], [])
+
+    def test_rename_error_is_shown_translated(self):
+        reply = {'/api/tailscale/rename': {'ok': False, 'body': {'ok': False, 'error': 'Unable to change the board name: permission denied'}}}
+        out = self.run_page('it', rename={'value': 'nuovo', 'submit': True}, extra=reply)
+        self.assertEqual((out['renameMsg'], out['renameMsgClass']), ('Impossibile cambiare il nome della scheda: permission denied', 'netmessage err'))
+        self.assertFalse(out['renameButtonDisabled'])
+        out = self.run_page('it', rename={'value': 'Nome non valido', 'submit': True}, extra={'/api/tailscale/rename': {
+            'ok': False, 'body': {'ok': False, 'error': 'Invalid board name.'}}})
+        self.assertEqual(out['renameMsg'], 'Nome della scheda non valido.')
+
+    def test_rename_form_is_only_shown_while_connected(self):
+        for backend in ('NeedsLogin', 'Stopped'):
+            out = self.run_page(status=status_body(backend=backend), rename={})
+            self.assertEqual(out['connectedHidden'], True, backend)
 
     # --- scheda "Porta del pannello" ---------------------------------------------------------------
     @staticmethod
@@ -729,7 +781,8 @@ class JavaScriptRuntimeTests(unittest.TestCase):
         self.assertEqual(out['netAddress'], 'https://192.168.1.60:5000')
 
     def test_the_key_field_is_left_untouched(self):
-        self.assertNotIn("'accKey'", re.search(r"for\(const id of \['accName','accTagsIn'\]\)", dash_js()).group(0))
+        loop = re.search(r"for\(const id of \['accName','accTagsIn','accRenameName'\]\)", dash_js()).group(0)
+        self.assertNotIn("'accKey'", loop)
 
     def test_javascript_translation_matches_the_python_one(self):
         messages = []

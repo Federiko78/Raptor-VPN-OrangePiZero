@@ -123,6 +123,16 @@ class PageTests(unittest.TestCase):
         self.assertIn('type="password"', tag)
         self.assertIn('autocomplete="off"', tag)
 
+    def test_rename_form_is_inside_the_connected_part_and_has_no_autofill(self):
+        connected = p.DASH[p.DASH.index('id="accConnected"'):p.DASH.index('id="accStopped"')]
+        self.assertIn('id="accRenameForm"', connected)
+        tag = re.search(r'<input id="accRenameName"[^>]*>', p.DASH).group(0)
+        for needle in ('type="text"', 'autocomplete="off"', 'maxlength="63"', 'autocapitalize="none"'):
+            self.assertIn(needle, tag)
+
+    def test_rename_goes_to_its_own_route_with_the_name_only(self):
+        self.assertIn("postJson('/api/tailscale/rename',{hostname:name})", p.DASH)
+
     def test_login_page_message_is_escaped_text_only(self):
         self.assertIn('<div class="authmsg" role="alert">Invalid password.</div>', p.login_page('login.bad_password'))
         self.assertIn('<div class="authmsg" role="alert">Password non valida.</div>', p.login_page('login.bad_password', 'it'))
