@@ -52,12 +52,12 @@ def atomic_write(path, data, mode=0o600):
 
 
 def panel_port():
-    """Port the panel listens on (it can be changed from the panel itself); 8443 if it cannot be read."""
+    """Port the panel listens on (it can be changed from the panel itself); 60000 if it cannot be read."""
     try:
         found = re.findall(r'(?m)^ListenStream=0\.0\.0\.0:(\d{1,5})$', SOCKET_UNIT.read_text())
-        return int(found[0]) if len(found) == 1 else 8443
+        return int(found[0]) if len(found) == 1 else 60000
     except OSError:
-        return 8443
+        return 60000
 
 
 def read_pending():

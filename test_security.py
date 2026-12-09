@@ -259,7 +259,7 @@ class ServerTests(unittest.TestCase):
 
     def test_port_start_forwards_only_the_port_to_the_root_helper(self):
         token, csrf = self.session()
-        reply = {'ok': True, 'id': 'a' * 14, 'old_port': 8443, 'new_port': 5000, 'expires_at': 1}
+        reply = {'ok': True, 'id': 'a' * 14, 'old_port': 60000, 'new_port': 5000, 'expires_at': 1}
         with patch.object(p, 'run', return_value=self.helper_reply(reply)) as run:
             status, _, body = self.post_json('/api/port/start', {'port': 5000}, token, csrf)
         self.assertEqual(status, 200)
@@ -306,7 +306,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn('password is required', json.loads(body)['error'])
 
     def test_status_carries_the_port_state_and_survives_a_missing_helper(self):
-        pending = {'id': 'a' * 14, 'old_port': 8443, 'new_port': 5000, 'expires_at': 99, 'state': 'applied'}
+        pending = {'id': 'a' * 14, 'old_port': 60000, 'new_port': 5000, 'expires_at': 99, 'state': 'applied'}
         import types
 
         def fake(args, timeout=6, input_text=None):

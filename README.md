@@ -8,7 +8,7 @@ L'installatore collega la scheda alla LAN del cliente, apre il pannello dal brow
 
 ## Cosa fa
 
-- Web UI HTTPS sulla porta **8443** (si cambia dal pannello, vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md)), raggiungibile **solo dalla LAN Ethernet** (socket systemd legato a `end0`, mai su `tailscale0` né Wi-Fi).
+- Web UI HTTPS sulla porta **60000**, scelta perché nessun altro produttore la usa (si cambia dal pannello, vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md)), raggiungibile **solo dalla LAN Ethernet** (socket systemd legato a `end0`, mai su `tailscale0` né Wi-Fi).
 - Accesso con password (PBKDF2-SHA256), sessioni con CSRF, limite ai tentativi di login.
 - **LAN Device Discovery**: scanner ARP (IP, MAC, produttore, hostname) della sola rete locale.
 - Pubblicazione rotte Tailscale in cinque modalità: nessuna LAN, intera subnet, **solo dispositivi selezionati (/32)** e **alias Tailscale** (un solo dispositivo visto con l'indirizzo Tailscale della scheda, senza pubblicare nessuna rotta: utile quando gli indirizzi delle due sedi potrebbero coincidere, vedi [`ALIAS_DISPOSITIVO.md`](ALIAS_DISPOSITIVO.md)) e **rete tradotta** (la rete del cliente vista con un'altra numerazione, per esempio `192.168.1.x` come `192.168.2.x`, quando le due sedi usano gli stessi indirizzi: vedi [`RETE_TRADOTTA.md`](RETE_TRADOTTA.md)).
@@ -21,7 +21,7 @@ L'installatore collega la scheda alla LAN del cliente, apre il pannello dal brow
 - **Registro eventi** persistente (JSON Lines) con avvii, spegnimenti e **mancanze di corrente**, visibile nel pannello (ultima scheda). Vedi [`REGISTRO_EVENTI.md`](REGISTRO_EVENTI.md).
 - **Statistiche dei riavvii** in cima al pannello (oggi, settimana, mese, anno, con le mancanze di corrente) e contatori nella sezione Eventi.
 - **Due lingue**, inglese (predefinita) e italiano, scelte con il selettore EN | IT in alto: i testi stanno in `i18n/*.json`. Vedi [`LINGUE.md`](LINGUE.md).
-- **Porta del pannello cambiabile dall'interfaccia**, nella scheda Ethernet insieme a DHCP/IP statico, con IP attuale e indirizzo web in evidenza (per esempio 5000 se il router del cliente usa già la 8443): il cambio va confermato dalla nuova porta entro 150 secondi, altrimenti la scheda torna da sola alla precedente; la porta scelta resta dopo gli aggiornamenti. Vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md).
+- **Porta del pannello cambiabile dall'interfaccia**, nella scheda Ethernet insieme a DHCP/IP statico, con IP attuale e indirizzo web in evidenza (per esempio se il router del cliente usa già la 60000): il cambio va confermato dalla nuova porta entro 150 secondi, altrimenti la scheda torna da sola alla precedente; la porta scelta resta dopo gli aggiornamenti. Vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md).
 - **Wi-Fi che annuncia l'IP** (`Raptor VPN - <IP>`, non collegabile, circa 3 minuti dopo ogni avvio): per trovare la scheda in una rete che non conosci. Vedi [`ACCESSO_DI_SERVIZIO.md`](ACCESSO_DI_SERVIZIO.md).
 
 ## Installazione
@@ -76,12 +76,12 @@ L'installer è pensato **solo per un Armbian pulito**: si ferma se trova credenz
 
 ### 4. Primo accesso al pannello
 
-1. Da un computer della stessa rete apri `https://IP-DELLA-SCHEDA:8443/`. Il browser avvisa che il certificato non è attendibile (è generato dalla scheda): accetta e prosegui.
+1. Da un computer della stessa rete apri `https://IP-DELLA-SCHEDA:60000/`. Il browser avvisa che il certificato non è attendibile (è generato dalla scheda): accetta e prosegui.
 2. Entra con la password del pannello scelta durante l'installazione.
 3. Nella scheda **Account** collega Tailscale (con un link oppure con una chiave di autenticazione): non serve nessun comando da SSH. Vedi [`ACCOUNT_TAILSCALE.md`](ACCOUNT_TAILSCALE.md).
 4. Poi scegli le rotte da pubblicare (scheda **Rotte** e **Dispositivi**). All'inizio non è pubblicata nessuna rotta.
 
-La porta 8443 si può cambiare dal pannello, scheda **Ethernet** (vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md)). Se non conosci l'IP della scheda, dopo ogni avvio compare per circa 3 minuti il Wi-Fi **`Raptor VPN - <IP>`** (non collegabile: il nome indica l'IP), se lo hai attivato durante l'installazione. È descritto in [`ACCESSO_DI_SERVIZIO.md`](ACCESSO_DI_SERVIZIO.md).
+La porta 60000 si può cambiare dal pannello, scheda **Ethernet** (vedi [`PORTA_PANNELLO.md`](PORTA_PANNELLO.md)). Se non conosci l'IP della scheda, dopo ogni avvio compare per circa 3 minuti il Wi-Fi **`Raptor VPN - <IP>`** (non collegabile: il nome indica l'IP), se lo hai attivato durante l'installazione. È descritto in [`ACCESSO_DI_SERVIZIO.md`](ACCESSO_DI_SERVIZIO.md).
 
 ## Aggiornamento (scheda già installata)
 
@@ -95,6 +95,8 @@ Se il progetto sta in un'altra cartella, entra in quella. Con un utente normale 
 
 Lo script scarica l'ultima versione del ramo in uso (di norma `main`), controlla l'integrità dei file e aggiorna pannello, registro eventi e, se c'è, il Wi-Fi che annuncia l'IP. Al termine fa le verifiche. **Non tocca**: password del pannello, account Tailscale, impostazioni di rete (DHCP/IP statico), rotte scelte e porta del pannello. Il pannello si riavvia: dopo l'aggiornamento devi rifare l'accesso.
 
+Una scheda installata quando la porta predefinita era la **8443** resta sulla 8443 anche dopo l'aggiornamento (la porta scelta non viene mai cambiata di nascosto): per passare alla 60000 usa la scheda **Ethernet** del pannello, sezione *Cambia la porta del pannello*.
+
 Se sulla scheda non c'è la cartella del progetto (installata con una versione molto vecchia, oppure cancellata), scaricala prima e poi aggiorna:
 
 ```sh
@@ -107,7 +109,7 @@ Per sapere a che versione è la scheda: in alto a destra nel pannello c'è *Web 
 ## Sicurezza
 
 - Password del pannello: minimo **12** caratteri. Script di hardening di SSH, sistema e firewall in ingresso in [`hardening/`](hardening/README.md).
-- **Non aprire su Internet la porta TCP del pannello (8443 o quella scelta).**
+- **Non aprire su Internet la porta TCP del pannello (60000 o quella scelta).**
 - Il guard filtra solo il forwarding `tailscale0 → end0`: usa anche le **Grants/ACL Tailscale** e verifica che nessun altro subnet router pubblichi la stessa rete.
 - Non committare mai `auth.json`, `*.pem`, `tailscaled.state`, `policy.json`: sono già nel `.gitignore`.
 

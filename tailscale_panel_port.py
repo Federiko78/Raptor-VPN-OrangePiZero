@@ -27,7 +27,7 @@ import sys
 import time
 import uuid
 
-DEFAULT_PORT = 8443
+DEFAULT_PORT = 60000
 MIN_PORT = 1024
 MAX_PORT = 65535
 # Ports that other parts of the system already use (Tailscale, mDNS): never offered to the panel.

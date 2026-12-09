@@ -18,12 +18,12 @@ AUTH_HELPER=/usr/local/libexec/tailscale-panel-auth
 PORT_HELPER=/usr/local/libexec/tailscale-panel-port-helper
 SOCKET_UNIT=/etc/systemd/system/tailscale-panel.socket
 # La porta si puo' cambiare dal pannello: la fonte e' l'unita' socket gia' installata. Un aggiornamento
-# la conserva (altrimenti tornerebbe a 8443 e il cliente non raggiungerebbe piu' il pannello).
+# la conserva (altrimenti tornerebbe a 60000 e il cliente non raggiungerebbe piu' il pannello).
 # PORT=nnnn nella riga di comando ha sempre la precedenza.
 if [ -z "${PORT:-}" ] && [ -r "$SOCKET_UNIT" ]; then
   PORT=$(sed -n 's/^ListenStream=0\.0\.0\.0:\([0-9]\{1,5\}\)$/\1/p' "$SOCKET_UNIT" | head -n 1)
 fi
-PORT=${PORT:-8443}
+PORT=${PORT:-60000}
 case "$PORT" in
   ''|*[!0-9]*) echo "PORT deve essere un numero" >&2; exit 1;;
 esac

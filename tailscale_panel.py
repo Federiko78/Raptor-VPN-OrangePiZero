@@ -43,7 +43,7 @@ AUTH_HELPER = '/usr/local/libexec/tailscale-panel-auth'
 # Link di accesso Tailscale: ammesso solo https verso *.tailscale.com/a/<codice>.
 AUTH_URL_RE = re.compile(r'https://[A-Za-z0-9.-]+\.tailscale\.com/a/[A-Za-z0-9_-]{4,64}')
 TAG_RE = re.compile(r'tag:[a-z][a-z0-9-]{0,62}')
-PORT = int(os.environ.get('PANEL_PORT', '8443'))
+PORT = int(os.environ.get('PANEL_PORT', '60000'))
 LAN_DEV = os.environ.get('PANEL_LAN_DEV', 'end0')
 SESSIONS = {}
 FAILURES = {}

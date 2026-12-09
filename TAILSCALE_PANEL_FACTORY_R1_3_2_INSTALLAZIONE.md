@@ -6,7 +6,7 @@
 
 ## Obiettivo
 
-Installer unico, senza trascinare le scelte fatte per i test. La rete Ethernet riceve normalmente un indirizzo tramite DHCP. La Web UI è disponibile via HTTPS sulla porta 8443; contiene la configurazione DHCP/IP statico, lo scanner LAN (IP, MAC, hostname e produttore quando riconoscibili) e tre modalità di pubblicazione Tailscale.
+Installer unico, senza trascinare le scelte fatte per i test. La rete Ethernet riceve normalmente un indirizzo tramite DHCP. La Web UI è disponibile via HTTPS sulla porta 60000; contiene la configurazione DHCP/IP statico, lo scanner LAN (IP, MAC, hostname e produttore quando riconoscibili) e tre modalità di pubblicazione Tailscale.
 
 ### Stato iniziale obbligatorio
 
@@ -38,7 +38,7 @@ La Factory **non include** alcun indirizzo IP di prova, password esistente, prof
 - Avahi/mDNS ove supportato dalla LAN: `orangepizero.local` non è garantito su ogni router o PC.
 - Test di preflight, backup dei file software, controlli finali e tentativo di ripristino in caso di errore. Un'installazione interrotta può lasciare pacchetti apt già installati e il guard in stato di blocco: verificare i log prima di usare il sistema.
 
-> **Nota di sicurezza:** l'applicazione controlla il traffico inoltrato sul percorso `tailscale0 → end0`, non tutte le possibili vie di accesso alla rete. Utilizzare anche le **Grants/ACL Tailscale** e verificare che non esistano altri subnet router che pubblicano la stessa rete. Non aprire TCP 8443 sul router Internet.
+> **Nota di sicurezza:** l'applicazione controlla il traffico inoltrato sul percorso `tailscale0 → end0`, non tutte le possibili vie di accesso alla rete. Utilizzare anche le **Grants/ACL Tailscale** e verificare che non esistano altri subnet router che pubblicano la stessa rete. Non aprire TCP 60000 sul router Internet.
 
 ## Requisiti e primo accesso Armbian
 
@@ -86,7 +86,7 @@ tailscale status
 
 Quindi aprire dal PC nella stessa LAN:
 
-`https://IP-ASSEGNATO-DAL-ROUTER:8443`
+`https://IP-ASSEGNATO-DAL-ROUTER:60000`
 
 Il certificato iniziale è autofirmato; verificarne l'impronta se necessario. Per impieghi permanenti è preferibile un certificato attendibile.
 

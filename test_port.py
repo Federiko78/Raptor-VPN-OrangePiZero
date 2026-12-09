@@ -83,15 +83,15 @@ class FakeSystem:
 
 
 class Sandbox(unittest.TestCase):
-    port_before = 8443
+    port_before = 60000
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = pathlib.Path(tmp.name)
         (root / 'avahi').mkdir()
-        self.port_before = 8443
-        self.panel_port = 8443
+        self.port_before = 60000
+        self.panel_port = 60000
         self.files = {
             'SOCKET_UNIT': root / 'tailscale-panel.socket',
             'SERVICE_UNIT': root / 'tailscale-panel.service',
@@ -114,7 +114,7 @@ class Sandbox(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         p.STATE.mkdir()
-        self.write_all(8443)
+        self.write_all(60000)
         p.GUARD_BIN.write_text('#!/bin/sh\n')
         p.GUARD_BIN.chmod(0o755)
         self.sys = FakeSystem(self)
@@ -166,12 +166,12 @@ class RewriteTests(unittest.TestCase):
     def test_only_the_port_line_changes(self):
         for kind, template in (('socket', SOCKET), ('service', SERVICE), ('avahi', AVAHI), ('guard', GUARD)):
             with self.subTest(kind=kind):
-                new = p.rewrite(kind, template % 8443, 5000)
+                new = p.rewrite(kind, template % 60000, 5000)
                 self.assertEqual(new, template % 5000)
 
     def test_unexpected_files_are_refused(self):
-        for kind, text in (('socket', '[Socket]\nListenStream=127.0.0.1:8443\n'),
-                           ('socket', SOCKET % 8443 + 'ListenStream=0.0.0.0:9\n'),
+        for kind, text in (('socket', '[Socket]\nListenStream=127.0.0.1:60000\n'),
+                           ('socket', SOCKET % 60000 + 'ListenStream=0.0.0.0:9\n'),
                            ('service', '[Service]\nUser=x\n'),
                            ('avahi', '<service-group/>'),
                            ('guard', 'SSH_LAN=1\n')):
@@ -183,11 +183,11 @@ class RewriteTests(unittest.TestCase):
 class StatusTests(Sandbox):
     def test_reports_the_port_written_in_the_unit(self):
         status = p.get_current()
-        self.assertEqual((status['supported'], status['current'], status['pending']), (True, 8443, None))
+        self.assertEqual((status['supported'], status['current'], status['pending']), (True, 60000, None))
         self.assertEqual((status['min'], status['max']), (1024, 65535))
 
     def test_unrecognised_unit_means_not_supported_and_gives_a_reason(self):
-        p.SOCKET_UNIT.write_text('[Socket]\nListenStream=8443\n')
+        p.SOCKET_UNIT.write_text('[Socket]\nListenStream=60000\n')
         status = p.get_current()
         self.assertFalse(status['supported'])
         self.assertIn('not recognised', status['reason'])
@@ -199,7 +199,7 @@ class StatusTests(Sandbox):
     def test_pending_is_shown_without_the_snapshot(self):
         self.started()
         pending = p.get_current()['pending']
-        self.assertEqual((pending['old_port'], pending['new_port'], pending['state']), (8443, 5000, 'scheduled'))
+        self.assertEqual((pending['old_port'], pending['new_port'], pending['state']), (60000, 5000, 'scheduled'))
         self.assertNotIn('snapshot', pending)
 
 
@@ -207,7 +207,7 @@ class StartTests(Sandbox):
     def test_schedules_but_changes_nothing_yet(self):
         before = self.state_of_files()
         result = self.started(5000)
-        self.assertEqual((result['old_port'], result['new_port']), (8443, 5000))
+        self.assertEqual((result['old_port'], result['new_port']), (60000, 5000))
         self.assertEqual(self.state_of_files(), before)
         self.assertNotIn('systemctl daemon-reload', [' '.join(c) for c in self.sys.calls])
         timers = [c for c in self.sys.calls if c[0] == 'systemd-run']
@@ -227,7 +227,7 @@ class StartTests(Sandbox):
         self.assertIn('--apply', runs[1])
 
     def test_refusals_leave_no_trace(self):
-        cases = [(8443, 'already uses'), (22, 'between'), (80, 'between'), (5353, 'reserved'), ('5000', 'whole number')]
+        cases = [(60000, 'already uses'), (22, 'between'), (80, 'between'), (5353, 'reserved'), ('5000', 'whole number')]
         for port, text in cases:
             with self.subTest(port=port):
                 with self.assertRaises(ValueError) as ctx:
@@ -315,7 +315,7 @@ class ApplyTests(Sandbox):
         p.AVAHI.write_text('<service-group/>')        # cambiato dopo lo start
         with self.assertRaises(RuntimeError):
             p.apply(sid)
-        self.assertEqual(p.SOCKET_UNIT.read_text(), SOCKET % 8443)
+        self.assertEqual(p.SOCKET_UNIT.read_text(), SOCKET % 60000)
         self.assertFalse(p.PENDING.exists())
 
     def test_a_failing_socket_restart_puts_the_old_port_back(self):
@@ -336,7 +336,7 @@ class ApplyTests(Sandbox):
             with self.assertRaises(RuntimeError):
                 p.apply(sid)
         self.assertEqual(self.state_of_files(), original)
-        self.assertEqual(self.panel_port, 8443)
+        self.assertEqual(self.panel_port, 60000)
         self.assertFalse(p.PENDING.exists())
 
     def test_the_panel_not_listening_on_the_new_port_means_automatic_restore(self):
@@ -356,14 +356,14 @@ class ApplyTests(Sandbox):
             p.apply(sid)
         self.assertEqual(self.state_of_files(), original)
         self.assertFalse(p.PENDING.exists())
-        self.assertEqual(self.panel_port, 8443)
+        self.assertEqual(self.panel_port, 60000)
 
     def test_if_even_the_restore_cannot_restart_the_panel_the_record_stays_for_the_next_boot(self):
         sid = self.started(5000)['id']
         self.sys.fail.add(str(p.GUARD_BIN) + ' apply')      # il firewall non risponde nemmeno per la porta vecchia
         with self.assertRaises(RuntimeError):
             p.apply(sid)
-        self.assertEqual(p.SOCKET_UNIT.read_text(), SOCKET % 8443)    # i file sono comunque tornati indietro
+        self.assertEqual(p.SOCKET_UNIT.read_text(), SOCKET % 60000)    # i file sono comunque tornati indietro
         self.assertTrue(p.PENDING.exists())
 
     def test_apply_twice_or_with_a_wrong_id_does_nothing(self):
@@ -388,7 +388,7 @@ class ConfirmTests(Sandbox):
     def test_confirm_from_the_old_port_is_refused(self):
         sid = self.applied(5000)
         with self.assertRaises(ValueError) as ctx:
-            p.confirm(sid, 8443)
+            p.confirm(sid, 60000)
         self.assertIn('new port', str(ctx.exception))
         self.assertTrue(p.PENDING.exists())
 
@@ -428,9 +428,9 @@ class RollbackTests(Sandbox):
         original = self.state_of_files()
         sid = self.applied(5000)
         result = p.rollback(sid)
-        self.assertEqual(result, {'ok': True, 'rolled_back': True, 'port': 8443})
+        self.assertEqual(result, {'ok': True, 'rolled_back': True, 'port': 60000})
         self.assertEqual(self.state_of_files(), original)
-        self.assertEqual(self.panel_port, 8443)
+        self.assertEqual(self.panel_port, 60000)
         self.assertFalse(p.PENDING.exists())
         # il firewall viene riapplicato con la porta vecchia
         self.assertGreaterEqual(sum(1 for c in self.sys.calls if c == [str(p.GUARD_BIN), 'apply']), 2)
@@ -448,14 +448,14 @@ class RollbackTests(Sandbox):
         self.sys.fail.add('systemctl restart tailscale-panel.socket')
         with self.assertRaises(RuntimeError):
             p.rollback(sid)
-        self.assertEqual(p.SOCKET_UNIT.read_text(), SOCKET % 8443)    # i file sono gia' tornati indietro
+        self.assertEqual(p.SOCKET_UNIT.read_text(), SOCKET % 60000)    # i file sono gia' tornati indietro
         self.assertTrue(p.PENDING.exists())
         self.sys.fail.clear()
         with patch.object(p.sys, 'argv', ['helper', '--recover']), patch.object(p.os, 'geteuid', return_value=0), \
              patch('sys.stdout', new_callable=io.StringIO):
             p.main()
         self.assertFalse(p.PENDING.exists())
-        self.assertEqual(self.panel_port, 8443)
+        self.assertEqual(self.panel_port, 60000)
 
     def test_restore_refuses_paths_outside_the_managed_files(self):
         with self.assertRaises(RuntimeError):
@@ -483,9 +483,9 @@ class SetPortTests(Sandbox):
 
     def test_same_port_changes_nothing(self):
         calls = len(self.sys.calls)
-        result = self.run_main('--set-port', '8443')
+        result = self.run_main('--set-port', '60000')
         self.assertIn('already uses', result['note'])
-        self.assertEqual(self.state_of_files()['socket'], SOCKET % 8443)
+        self.assertEqual(self.state_of_files()['socket'], SOCKET % 60000)
         self.assertNotIn(['systemctl', 'daemon-reload'], self.sys.calls[calls:])
 
     def test_refusals(self):
@@ -499,7 +499,7 @@ class SetPortTests(Sandbox):
         self.started(7000)
         with self.assertRaises(RuntimeError):
             self.run_main('--set-port', '5000')
-        self.assertEqual(self.state_of_files()['socket'], SOCKET % 8443)
+        self.assertEqual(self.state_of_files()['socket'], SOCKET % 60000)
 
     def test_a_failing_restart_puts_the_old_port_back(self):
         original = self.state_of_files()
@@ -507,7 +507,7 @@ class SetPortTests(Sandbox):
         with self.assertRaises(RuntimeError):
             self.run_main('--set-port', '5000')
         self.assertEqual(self.state_of_files(), original)
-        self.assertEqual(self.panel_port, 8443)
+        self.assertEqual(self.panel_port, 60000)
 
     def test_it_is_not_reachable_through_the_json_entry_point(self):
         with self.assertRaises(ValueError):
@@ -524,12 +524,12 @@ class SetPortTests(Sandbox):
 
 
 class InstallerTests(unittest.TestCase):
-    """Un aggiornamento non deve riportare la porta a 8443: la porta scelta dal pannello va conservata."""
+    """Un aggiornamento non deve riportare la porta a quella predefinita: la porta scelta dal pannello va conservata."""
     INSTALLER = (DIR / 'install_tailscale_panel.sh').read_text()
 
     def effective_port(self, unit_text, env_port=None):
         start = self.INSTALLER.index('if [ -z "${PORT:-}" ] && [ -r "$SOCKET_UNIT" ]; then')
-        end = self.INSTALLER.index('PORT=${PORT:-8443}\n') + len('PORT=${PORT:-8443}\n')
+        end = self.INSTALLER.index('PORT=${PORT:-60000}\n') + len('PORT=${PORT:-60000}\n')
         fragment = self.INSTALLER[start:end]
         with tempfile.TemporaryDirectory() as folder:
             unit = pathlib.Path(folder) / 'tailscale-panel.socket'
@@ -546,13 +546,17 @@ class InstallerTests(unittest.TestCase):
     def test_a_chosen_port_survives_the_update(self):
         self.assertEqual(self.effective_port(SOCKET % 5000), '5000')
 
-    def test_fresh_board_uses_8443(self):
-        self.assertEqual(self.effective_port(None), '8443')
+    def test_fresh_board_uses_60000(self):
+        self.assertEqual(self.effective_port(None), '60000')
+
+    def test_a_board_installed_with_the_old_default_keeps_it(self):
+        # nessun cambio di nascosto: chi e' sulla 60000 ci resta finche' non la cambia dal pannello
+        self.assertEqual(self.effective_port(SOCKET % 8443), '8443')
 
     def test_an_unreadable_unit_does_not_break_it(self):
-        for text in ('', '[Socket]\nListenStream=8443\n', '[Socket]\nListenStream=0.0.0.0:abc\n', '[Socket]\nListenStream=0.0.0.0:123456\n'):
+        for text in ('', '[Socket]\nListenStream=60000\n', '[Socket]\nListenStream=0.0.0.0:abc\n', '[Socket]\nListenStream=0.0.0.0:123456\n'):
             with self.subTest(text=text):
-                self.assertEqual(self.effective_port(text), '8443')
+                self.assertEqual(self.effective_port(text), '60000')
 
     def test_an_explicit_port_on_the_command_line_wins(self):
         self.assertEqual(self.effective_port(SOCKET % 5000, env_port='9000'), '9000')
@@ -589,14 +593,54 @@ class InstallerTests(unittest.TestCase):
 
     def test_the_check_reads_the_real_port(self):
         check = (DIR / 'check_installation.sh').read_text()
-        self.assertNotIn(':8443/login', check)
+        self.assertNotIn(':60000/login', check)
         self.assertIn('$PANEL_PORT/login', check)
         self.assertIn('tailscale-panel-port-helper', check)
 
 
+class DefaultPortTests(unittest.TestCase):
+    """La porta predefinita e' una sola: le copie nei vari file non devono divergere."""
+    PORT = 60000
+
+    def test_the_helper_the_network_module_and_the_panel_agree(self):
+        import importlib.util, re
+        self.assertEqual(p.DEFAULT_PORT, self.PORT)
+        self.assertTrue(p.MIN_PORT <= self.PORT <= p.MAX_PORT and self.PORT not in p.RESERVED)
+        spec = importlib.util.spec_from_file_location('tailscale_panel_network_default', DIR / 'tailscale_panel_network.py')
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as folder:
+            for text in (None, '', '[Socket]\nListenStream=0.0.0.0:abc\n'):
+                unit = pathlib.Path(folder) / 'unit'
+                unit.unlink(missing_ok=True)
+                if text is not None:
+                    unit.write_text(text)
+                with patch.object(module, 'SOCKET_UNIT', unit):
+                    self.assertEqual(module.panel_port(), self.PORT, text)
+            unit.write_text('[Socket]\nListenStream=0.0.0.0:5000\n')
+            with patch.object(module, 'SOCKET_UNIT', unit):
+                self.assertEqual(module.panel_port(), 5000)
+        self.assertIn("os.environ.get('PANEL_PORT', '%d')" % self.PORT, (DIR / 'tailscale_panel.py').read_text())
+
+    def test_the_scripts_agree(self):
+        self.assertIn('PORT=${PORT:-%d}' % self.PORT, (DIR / 'install_tailscale_panel.sh').read_text())
+        self.assertIn('PANEL_PORT=${PANEL_PORT:-%d}' % self.PORT, (DIR / 'check_installation.sh').read_text())
+        self.assertIn('PANEL_PORT=%d; SSH_LAN=1' % self.PORT, (DIR / 'hardening' / 'input_firewall.sh').read_text())
+        banner = (DIR / 'install_factory.sh').read_text()
+        self.assertIn('https://IP-ETHERNET:%d' % self.PORT, banner)
+
+    def test_the_old_default_is_gone_from_every_program_file(self):
+        stale = []
+        for path in sorted(list(DIR.glob('*.py')) + list(DIR.glob('*.sh')) + list((DIR / 'hardening').glob('*'))):
+            if path.name.startswith('test_') or not path.is_file():
+                continue
+            if '8443' in path.read_text(errors='ignore'):
+                stale.append(path.name)
+        self.assertEqual(stale, [])
+
+
 @unittest.skipUnless(__import__('shutil').which('bash'), 'bash non disponibile')
 class FirewallFollowsThePortTests(unittest.TestCase):
-    """Se il firewall in ingresso viene installato DOPO il cambio, deve aprire la porta vera, non 8443."""
+    """Se il firewall in ingresso viene installato DOPO il cambio, deve aprire la porta vera, non quella predefinita."""
 
     def plan(self, unit_text, conf_text=None):
         script = (DIR / 'hardening' / 'input_firewall.sh').read_text()
@@ -616,16 +660,16 @@ class FirewallFollowsThePortTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 
-    def test_default_is_8443(self):
+    def test_default_is_60000(self):
         out = self.plan(None)
-        self.assertIn('porta pannello: 8443', out)
-        self.assertIn('--dport 8443 -j ACCEPT', out)
+        self.assertIn('porta pannello: 60000', out)
+        self.assertIn('--dport 60000 -j ACCEPT', out)
 
     def test_a_changed_port_is_the_one_opened(self):
         out = self.plan(SOCKET % 5000)
         self.assertIn('porta pannello: 5000', out)
         self.assertIn('-i end0 -p tcp --dport 5000 -j ACCEPT', out)
-        self.assertNotIn('--dport 8443', out)
+        self.assertNotIn('--dport 60000', out)
 
     def test_the_saved_file_still_wins_when_it_exists(self):
         out = self.plan(SOCKET % 5000, conf_text='PANEL_PORT=6000\nSSH_LAN=1\n')
@@ -645,7 +689,7 @@ class BootRecoveryTests(Sandbox):
         self.assertEqual(self.panel_port, 5000)
         result = self.run_main('--recover')
         self.assertTrue(result['rolled_back'])
-        self.assertEqual(p.get_current()['current'], 8443)
+        self.assertEqual(p.get_current()['current'], 60000)
 
     def test_nothing_to_recover(self):
         self.assertEqual(self.run_main('--recover')['note'], 'No restore needed.')
@@ -692,7 +736,7 @@ class ApiTests(Sandbox):
             with self.subTest(evil=evil):
                 with self.assertRaises(ValueError):
                     self.call({'action': 'start', 'port': evil})
-        self.assertEqual(self.state_of_files()['socket'], SOCKET % 8443)
+        self.assertEqual(self.state_of_files()['socket'], SOCKET % 60000)
 
 
 if __name__ == '__main__':

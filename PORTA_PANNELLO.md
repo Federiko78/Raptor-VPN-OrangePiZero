@@ -1,6 +1,6 @@
 # Porta del pannello
 
-Il pannello risponde di norma sulla porta TCP **8443** (HTTPS, solo dalla rete Ethernet). Se quella porta
+Il pannello risponde di norma sulla porta TCP **60000** (HTTPS, solo dalla rete Ethernet), scelta perché nessun altro produttore la usa. Se quella porta
 dà fastidio sulla rete del cliente (per esempio il suo router la usa già per altro) la cambi dal pannello,
 scheda **Ethernet**, sezione **Cambia la porta del pannello**, senza toccare la scheda da SSH.
 
@@ -51,7 +51,7 @@ Se uno di questi file non è nel formato atteso il cambio si ferma prima di comi
 `tspanel`) può lanciare l'helper solo senza argomenti, con una richiesta JSON controllata.
 
 La porta **sopravvive agli aggiornamenti**: `update.sh` / `install_tailscale_panel.sh` la leggono dall'unità
-socket già installata invece di rimettere 8443. Se un cambio è in sospeso l'installer si rifiuta di partire:
+socket già installata invece di rimettere 60000. Una scheda installata quando la porta predefinita era la 8443 resta quindi sulla 8443 finché non la cambi tu dal pannello. Se un cambio è in sospeso l'installer si rifiuta di partire:
 conferma o attendi il ripristino (circa 2 minuti) e rilancia.
 
 Anche `hardening/input_firewall.sh` la legge dall'unità socket quando non ha ancora un file di configurazione,
@@ -63,7 +63,7 @@ Succede solo se, dopo una conferma, qualcosa sulla rete del cliente cambia e blo
 console (come root):
 
 ```
-/usr/local/libexec/tailscale-panel-port-helper --set-port 8443
+/usr/local/libexec/tailscale-panel-port-helper --set-port 60000
 ```
 
 Cambia la porta subito, senza conferma, con gli stessi controlli (e rimette tutto a posto se non riesce).

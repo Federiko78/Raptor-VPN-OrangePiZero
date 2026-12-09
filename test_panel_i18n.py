@@ -222,7 +222,7 @@ const document={hidden:false,getElementById(id){if(!ids.has(id))throw new Error(
 const RealDate=Date;
 class FakeDate extends RealDate{constructor(...a){if(a.length===0)super(cfg.now*1000);else super(...a);}static now(){return cfg.now*1000;}}
 const calls=[],bodies={},navigations=[],later=[];
-const loc={port:cfg.port||'8443',get href(){return cfg.href||'https://orangepizero.local:8443/'},set href(v){navigations.push(v)},replace(){}};
+const loc={port:cfg.port||'60000',get href(){return cfg.href||'https://orangepizero.local:60000/'},set href(v){navigations.push(v)},replace(){}};
 const fetch=async(url,opts)=>{calls.push(url);if(opts&&opts.body)bodies[url]=JSON.parse(opts.body);const r=cfg.responses[url];if(r===undefined)throw new Error('unexpected fetch '+url);
  return {ok:r.ok!==false,json:async()=>r.body};};
 const ctx={document,fetch,Date:FakeDate,window:{confirm:()=>cfg.confirm!==false,location:loc},location:loc,navigator:{},setInterval(){},setTimeout:(f,ms)=>{if(ms>=5000){later.push([f,ms]);return 0;}return setTimeout(f,ms);},console,Error,Promise,URL,JSON,Math,Set,Array,Object,String,Number,RegExp,Boolean,Intl,isNaN};
@@ -461,13 +461,13 @@ class JavaScriptRuntimeTests(unittest.TestCase):
     # --- scheda "Porta del pannello" ---------------------------------------------------------------
     @staticmethod
     def port_status(**port):
-        base = {'supported': True, 'current': 8443, 'min': 1024, 'max': 65535, 'pending': None}
+        base = {'supported': True, 'current': 60000, 'min': 1024, 'max': 65535, 'pending': None}
         base.update(port)
         return status_body(port=base)
 
     def test_port_card_shows_the_current_port_and_allows_a_change(self):
         out = self.run_page(status=self.port_status())
-        self.assertEqual(out['port']['current'], '8443')
+        self.assertEqual(out['port']['current'], '60000')
         self.assertFalse(out['port']['applyDisabled'])
         self.assertEqual(out['port']['msg'], '')
         self.assertTrue(out['port']['box'])      # classe "hidden" attiva: nessun cambio in sospeso
@@ -480,18 +480,18 @@ class JavaScriptRuntimeTests(unittest.TestCase):
         self.assertEqual(out['port']['msgClass'], 'netmessage err')
 
     def test_pending_change_seen_from_the_old_port_has_no_confirm_button(self):
-        pending = {'id': 'a' * 14, 'old_port': 8443, 'new_port': 5000, 'expires_at': stamp('2026-11-18 12:02:00'), 'state': 'applied'}
-        out = self.run_page(status=self.port_status(pending=pending), port='8443')
+        pending = {'id': 'a' * 14, 'old_port': 60000, 'new_port': 5000, 'expires_at': stamp('2026-11-18 12:02:00'), 'state': 'applied'}
+        out = self.run_page(status=self.port_status(pending=pending), port='60000')
         self.assertFalse(out['port']['box'])
         self.assertTrue(out['port']['confirmHidden'])
         self.assertTrue(out['port']['applyDisabled'])
         self.assertEqual(out['port']['address'], 'https://orangepizero.local:5000/')
         self.assertEqual(out['port']['countdown'], '120 seconds')
-        self.assertIn('from port 8443 to port 5000', out['port']['text'])
-        self.assertIn('comes back to port 8443', out['port']['text'])
+        self.assertIn('from port 60000 to port 5000', out['port']['text'])
+        self.assertIn('comes back to port 60000', out['port']['text'])
 
     def test_pending_change_seen_from_the_new_port_can_be_confirmed(self):
-        pending = {'id': 'a' * 14, 'old_port': 8443, 'new_port': 5000, 'expires_at': stamp('2026-11-18 12:02:00'), 'state': 'applied'}
+        pending = {'id': 'a' * 14, 'old_port': 60000, 'new_port': 5000, 'expires_at': stamp('2026-11-18 12:02:00'), 'state': 'applied'}
         out = self.run_page(status=self.port_status(current=5000, pending=pending), port='5000',
                             href='https://orangepizero.local:5000/')
         self.assertFalse(out['port']['box'])
@@ -500,7 +500,7 @@ class JavaScriptRuntimeTests(unittest.TestCase):
         self.assertEqual(out['port']['current'], '5000')
 
     def test_confirm_posts_only_the_identifier_and_rereads_the_status(self):
-        pending = {'id': 'b' * 14, 'old_port': 8443, 'new_port': 5000, 'expires_at': stamp('2026-11-18 12:02:00'), 'state': 'applied'}
+        pending = {'id': 'b' * 14, 'old_port': 60000, 'new_port': 5000, 'expires_at': stamp('2026-11-18 12:02:00'), 'state': 'applied'}
         out = self.run_page(status=self.port_status(current=5000, pending=pending), port='5000', href='https://orangepizero.local:5000/',
                             port_confirm=True, extra={'/api/port/confirm': {'body': {'ok': True, 'confirmed': True, 'port': 5000}}})
         self.assertEqual(out['portConfirmSent'], {'id': 'b' * 14})
@@ -521,7 +521,7 @@ class JavaScriptRuntimeTests(unittest.TestCase):
         self.assertEqual(out['later'], [])
 
     def test_a_valid_port_is_sent_alone_and_the_page_then_moves_to_the_new_address(self):
-        started = {'ok': True, 'id': 'c' * 14, 'old_port': 8443, 'new_port': 5000, 'expires_at': stamp('2026-11-18 12:02:30')}
+        started = {'ok': True, 'id': 'c' * 14, 'old_port': 60000, 'new_port': 5000, 'expires_at': stamp('2026-11-18 12:02:30')}
         out = self.run_page(status=self.port_status(), port_submit={'value': '5000'}, flush_later=True,
                             extra={'/api/port/start': {'body': started}})
         self.assertEqual(out['portSent'], {'port': 5000})
@@ -546,9 +546,9 @@ class JavaScriptRuntimeTests(unittest.TestCase):
         self.assertEqual(out['port']['current'], '5000')
 
     def test_the_address_follows_the_port_after_the_change(self):
-        before = self.run_page(status=self.port_status(current=8443))
+        before = self.run_page(status=self.port_status(current=60000))
         after = self.run_page(status=self.port_status(current=5000))
-        self.assertEqual(before['eth']['url'], 'https://192.168.1.50:8443/')
+        self.assertEqual(before['eth']['url'], 'https://192.168.1.50:60000/')
         self.assertEqual(after['eth']['url'], 'https://192.168.1.50:5000/')
 
     def test_ethernet_card_says_how_the_ip_was_obtained(self):

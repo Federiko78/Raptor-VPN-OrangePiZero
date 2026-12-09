@@ -23,7 +23,7 @@ expect_active tailscaled.service
 expect_active tailscale-panel.socket
 # Porta del pannello: la si cambia dal pannello, la fonte e' l'unita' socket.
 PANEL_PORT=$(sed -n 's/^ListenStream=0\.0\.0\.0:\([0-9]\{1,5\}\)$/\1/p' /etc/systemd/system/tailscale-panel.socket 2>/dev/null | head -n 1)
-PANEL_PORT=${PANEL_PORT:-8443}
+PANEL_PORT=${PANEL_PORT:-60000}
 # Il pannello e' attivato dalla socket: dopo un riavvio parte alla prima connessione. Lo
 # "svegliamo" prima di controllarlo, cosi' il risultato non dipende dal momento. Se non riesce
 # a partire, qui resta ERRORE (guasto vero).
